@@ -129,6 +129,7 @@ try:
         # 12. offline Finish says it is kept on the device; online Finish saves for real (to the pretend GitHub)
         F = FakeGH(); c = ctx_(b, fake=F); p = page(c, "#/lesson/" + CH, "[data-phase]"); p.wait_for_timeout(1500)   # a finished lesson opens on its After page (Clear Desk)
         if not p.locator("#fbform").count(): p.locator('button[data-phase="_after"]').first.dispatch_event("click"); p.wait_for_timeout(400)
+        p.locator("[data-used=most]").dispatch_event("click"); p.wait_for_timeout(400)   # 8 Dec: After the lesson asks how much was used first
         c.set_offline(True); F.offline = True; p.wait_for_timeout(300); p.locator("#fbform button[type=submit]").dispatch_event("click"); p.wait_for_timeout(800)
         check("offline Finish says it is kept on the device", "GitHub" not in p.locator("#toast").inner_text() and "device" in p.locator("#toast").inner_text(), p.locator("#toast").inner_text())
         c.set_offline(False); F.offline = False; p.wait_for_timeout(3000)
