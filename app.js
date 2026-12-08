@@ -311,10 +311,13 @@ function nav(r) { var k = r.indexOf("/record") === 0 ? "record" : r.indexOf("/se
   $$("[data-nav]").forEach(function (a) { if (a.getAttribute("data-nav") === k) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
   $("#who").textContent = CFG.token ? CFG.student + " · " + CFG.device : ""; if (typeof subjSync === "function") subjSync(); }
 function render() {
-  var r = route(); nav(r); document.body.removeAttribute("data-subject"); document.body.classList.remove("teaching", "student", "toc-open", "focus", "prep");
+  var r = route(); nav(r); document.body.removeAttribute("data-subject"); document.body.classList.remove("teaching", "student", "toc-open", "focus", "prep", "reading");
   if (!CFG.token && r.indexOf("/settings") !== 0) { location.hash = "#/settings"; return; }
   if (r.indexOf("/settings") === 0) return settingsView();
-  if (r.indexOf("/lesson/") === 0) { var rest = decodeURIComponent(r.slice(8)), mm = /\/(teach|student)$/.exec(rest); MODE = mm ? mm[1] : "teach"; PREP = !mm; return lessonView(rest.replace(/\/(teach|student)$/, "")); }
+  if (r.indexOf("/lesson/") === 0) { var rest = decodeURIComponent(r.slice(8)), mm = /\/(teach|student|read)$/.exec(rest), lid = rest.replace(/\/(teach|student|read)$/, "");
+    /* a phone opens Prepare as Read, unless Steps was chosen, or After the lesson and the like are being opened */
+    if (!mm && PHONE.matches && ls("tutor.prepview") !== "steps" && !(L && L.id === lid && /^_/.test(L.phase || "")) && !(OPENAT && OPENAT.id === lid)) { location.replace("#/lesson/" + encodeURIComponent(lid) + "/read"); return; }
+    MODE = mm ? mm[1] : "teach"; PREP = !mm || mm[1] === "read"; return lessonView(lid); }
   if (r.indexOf("/new") === 0) return newView();
   if (r.indexOf("/record") === 0) return recordView();
   if (r.indexOf("/plan") === 0) return planView();
@@ -734,6 +737,30 @@ function loadCarry(id, script, x) {
     if (!es.length || (script && (script.absorbs || []).indexOf(f.id) >= 0)) { CARRY[id] = []; return; }
     return carryFrom(es).then(function (ps) { CARRY[id] = ps; }); }).catch(function () { CARRY[id] = []; }); }
 
+/* ---------------- Read: the whole script on one page (Ali, 8 Dec: "the lesson script in prepare is the worst on a phone") ----------------
+   #/lesson/<id>/read. Every part one under the other, as the script has it, with a bar of parts to jump to. Nothing is
+   recorded here (no verdicts, no ticks), like Prepare. On a phone, Prepare opens here; Steps goes back to one screen at a
+   time and the phone remembers the choice (tutor.prepview). */
+var PHONE = window.matchMedia ? window.matchMedia("(max-width:600px)") : { matches: false };
+function drawRead() { var s = L.script || {}, x = L.session, subj = s.subject || x.subject, id = encodeURIComponent(L.id);
+  document.body.setAttribute("data-subject", subj); document.body.classList.add("focus", "reading");
+  var ps = phases().filter(function (p) { return !p.sys; });
+  var h = '<div class="readv"><header class="rtop"><div class="rrow"><a class="btn sm quiet" href="#/">Lessons</a><b class="rt">' + esc(lessonTitle(s, x)) + '</b><a class="btn sm" href="#/lesson/' + id + '" data-steps>Steps</a><a class="btn sm pri" href="#/lesson/' + id + '/teach">Teach</a></div>' +
+    '<nav class="rjump" aria-label="Parts">' + ps.map(function (p, i) { var kd = kindOf(p.name); return '<a href="#rp-' + esc(p.id) + '" data-rjump="' + esc(p.id) + '"><span class="num">' + (i + 1) + '</span>' + esc(kd || partTitle(p.name)) + '</a>'; }).join("") + '</nav></header>' +
+    '<div class="rhead stack s3"><div class="tags">' + subjTag(subj) + tag(esc(fmtDate(x.date || s.date))) + topicTag(s) + (s.status === "draft" ? tag("Draft script") : "") + tag(ps.length + " parts") + '</div><h1 class="t-title">' + esc(lessonTitle(s, x)) + '</h1>' +
+      (s.summary ? '<p class="hint">' + esc(plain(s.summary)) + '</p>' : "") + ((s.focus || []).length ? focusTable(s.focus) : "") + '</div>' +
+    ps.map(function (p, i) { var kd = kindOf(p.name);
+      return '<section class="rpart" id="rp-' + esc(p.id) + '"><div class="rph"><div class="tags">' + tag("Part " + (i + 1)) + (kd ? tag(esc(kd), kd === "If time" ? "dash" : "line") : "") + (p.start != null ? tag(p.start + " to " + p.end + " min") : "") + '</div><h2>' + esc(partTitle(p.name)) + '</h2></div>' +
+        (p.show ? '<div class="screen"><span class="lab">On his screen</span><div>' + clean(p.show) + '</div></div>' : "") + blocks(p.blocks || []) + '</section>'; }).join("") +
+    '<div class="rend"><a class="btn" href="#/lesson/' + id + '" data-steps>Steps</a><button class="btn" type="button" data-readafter>After the lesson</button><a class="btn pri" href="#/lesson/' + id + '/teach">Teach</a></div></div>';
+  app.innerHTML = h; fillRows(app); loadImages(app); maths(app); }
+document.addEventListener("click", function (e) { var a = e.target.closest && e.target.closest("[data-rjump],[data-steps],[data-readv],[data-readafter]"); if (!a) return;
+  if (a.hasAttribute("data-readafter")) { if (!L) return; MODE = "plan"; L.phase = "_after"; location.hash = "#/lesson/" + encodeURIComponent(L.id); return; }
+  if (a.hasAttribute("data-steps")) { ls("tutor.prepview", "steps"); if (L) L.phase = null; return; }
+  if (a.hasAttribute("data-readv")) { ls("tutor.prepview", null); return; }
+  e.preventDefault(); var el = document.getElementById("rp-" + a.getAttribute("data-rjump")); if (el) el.scrollIntoView({ block: "start" });
+  $$(".rjump a").forEach(function (b) { b.removeAttribute("aria-current"); }); a.setAttribute("aria-current", "true"); });
+
 /* ---------------- lesson view ---------------- */
 var OPENAT = null;   // {id, phase}: open a lesson on a given part (the make-up "Yes" opens After the lesson)
 function lessonView(id) {
@@ -785,6 +812,7 @@ function phases() {
   return ps;
 }
 function drawLesson() {
+  if (MODE === "read") return drawRead();
   if (PREP) { if (!L.phase && L.session.status === "finished") L.phase = "_after"; MODE = /^_/.test(L.phase || "") ? "plan" : "teach"; }
   if (MODE === "teach") return drawTeach();
   if (MODE === "student") return drawStudent();
@@ -1201,6 +1229,7 @@ document.addEventListener("click", function (ev) {
   if (t.id === "s-clear") { ls("tutor.token", null); toast("Key removed from this device"); settingsView(); return; }
   if (t.id === "s-cache") { try { indexedDB.deleteDatabase("tutor-desk"); } catch (e) {} idbP = null; dropTree(); ROJSON.clear(); ls("tutor.home", null); toast("Cache cleared"); return; }
   if (!L || route().indexOf("/lesson/") !== 0) return;
+  if (MODE === "read" && (t.hasAttribute("data-v") || t.hasAttribute("data-tick"))) return;   // Read records nothing
   var x = L.session;
   if (t.hasAttribute("data-tick")) { ev.preventDefault(); ev.stopPropagation(); var k = t.getAttribute("data-tick"); x.done = x.done || {}; var on = !isDone(k);
     x.done[k] = on ? { at: now(), d: CFG.device, label: t.getAttribute("data-lab") } : { off: true, at: now(), label: t.getAttribute("data-lab") };
@@ -1226,7 +1255,7 @@ document.addEventListener("click", function (ev) {
   if (t.hasAttribute("data-logdel")) { x.time.log.splice(+t.getAttribute("data-logdel"), 1); timeEdited(); drawLesson(); return; }
   if (t.id === "usecov") { var ta = $("#fb-cov"); if (ta) { ta.value = (ta.value ? ta.value + "\n" : "") + t.getAttribute("data-cov"); x.feedback.covered = ta.value; x.feedback.at = now(); touch(); } return; }
   if (t.id === "reopen") { x.status = "in-progress"; x.statusAt = now(); touch(); drawLesson(); return; }
-  if (t.hasAttribute("data-qf")) { L.filter = t.getAttribute("data-qf"); ls(qfKey(), L.filter); if (MODE === "teach") drawTeach(); else drawPhase(); return; }
+  if (t.hasAttribute("data-qf")) { L.filter = t.getAttribute("data-qf"); ls(qfKey(), L.filter); if (MODE === "teach") drawTeach(); else if (MODE === "read") { var ry = window.scrollY; drawRead(); window.scrollTo(0, ry); } else drawPhase(); return; }
   if (t.hasAttribute("data-ans")) { var qa = t.parentNode.querySelector(".qa"); qa.hidden = !qa.hidden; t.textContent = qa.hidden ? "Show answer" : "Hide answer"; return; }
   if (t.hasAttribute("data-v") && !t.hasAttribute("data-rev") && PREP && MODE === "teach") return;
   if (t.hasAttribute("data-v") && !t.hasAttribute("data-rev") && previewing()) { noteTap(); CK.off = Math.max(CK.off, 3); if (!$("#ckask")) clockAsk("start", { retry: t }); else toast("Start the lesson first to record verdicts"); return; }
@@ -1805,11 +1834,11 @@ var VRAIL = [["right", "Right"], ["partly", "Partly"], ["wording", "Wording"], [
 VIC.wording = '<b aria-hidden="true">≈</b>'; VIC.terminology = '<b aria-hidden="true">Aa</b>'; VIC.skipped = '<b aria-hidden="true">−</b>';
 function vrail(id, a, q, o) { a = a || {}; o = o || {}; var off = id ? "" : " disabled";
   return '<div class="ctl big vrail' + (id ? "" : " idle") + (asked_(a.v) ? " has" : "") + '"' + (id ? ' data-item="' + esc(id) + '" data-q="' + esc(String(q || "").slice(0, 160)) + '"' : "") + ' role="toolbar" aria-label="How he did">' +
-    (o.flip ? '<button class="vr vr-flip" type="button" ' + o.flip + ' aria-pressed="' + !!o.flipped + '" title="Answer side (A)" aria-label="Answer side"' + (o.flipHidden ? " hidden" : "") + '><span class="vd">A</span><kbd>A</kbd></button><span class="vrsep" aria-hidden="true"></span>' : "") +
-    VRAIL.map(function (v) { return '<button class="v vr vr-' + v[0] + '" type="button" data-v="' + v[0] + '" aria-pressed="' + (a.v === v[0]) + '" title="' + v[1] + ' (' + VKEY[v[0]] + ')" aria-label="' + v[1] + '"' + off + '><span class="vd">' + VIC[v[0]] + '</span><kbd>' + VKEY[v[0]] + '</kbd></button>'; }).join("") +
+    (o.flip ? '<button class="vr vr-flip" type="button" ' + o.flip + ' aria-pressed="' + !!o.flipped + '" title="Answer side (A)" aria-label="Answer side"' + (o.flipHidden ? " hidden" : "") + '><span class="vd">A</span><span class="vlab">Answer</span><kbd>A</kbd></button><span class="vrsep" aria-hidden="true"></span>' : "") +
+    VRAIL.map(function (v) { return '<button class="v vr vr-' + v[0] + '" type="button" data-v="' + v[0] + '" aria-pressed="' + (a.v === v[0]) + '" title="' + v[1] + ' (' + VKEY[v[0]] + ')" aria-label="' + v[1] + '"' + off + '><span class="vd">' + VIC[v[0]] + '</span><span class="vlab">' + v[1] + '</span><kbd>' + VKEY[v[0]] + '</kbd></button>'; }).join("") +
     '<span class="vrsep" aria-hidden="true"></span>' +
-    (SR ? '<button class="vr vr-mic" type="button" data-mic title="Say what he said: tap, speak, it stops by itself (or hold M)" aria-label="Say what he said"' + off + '><span class="vd">' + VIC.mic + '</span><span class="vt">Say it</span><kbd>M</kbd></button>' : "") +
-    '<button class="vr vr-more" type="button" data-vrmore aria-expanded="false" aria-pressed="' + !!(a.note || a.m != null) + '" title="' + (o.marks ? "Marks and what he said" : "What he said") + '" aria-label="' + (o.marks ? "Marks and note" : "Note") + '"' + off + '><span class="vd">' + VIC.more + '</span></button>' +
+    (SR ? '<button class="vr vr-mic" type="button" data-mic title="Say what he said: tap, speak, it stops by itself (or hold M)" aria-label="Say what he said"' + off + '><span class="vd">' + VIC.mic + '</span><span class="vt">Say it</span><span class="vlab">Say it</span><kbd>M</kbd></button>' : "") +
+    '<button class="vr vr-more" type="button" data-vrmore aria-expanded="false" aria-pressed="' + !!(a.note || a.m != null) + '" title="' + (o.marks ? "Marks and what he said" : "What he said") + '" aria-label="' + (o.marks ? "Marks and note" : "Note") + '"' + off + '><span class="vd">' + VIC.more + '</span><span class="vlab">' + (o.marks ? "Marks, note" : "Note") + '</span></button>' +
     (id ? '<div class="vrmenu" hidden>' + (o.marks ? '<label class="mkin">Marks <input class="input mk" type="number" min="0" step="0.5" inputmode="decimal" aria-label="Marks out of ' + esc(o.marks) + '" data-mk value="' + (a.m != null ? esc(a.m) : "") + '"><span class="hint num">/ ' + esc(o.marks) + '</span></label>' : "") +
       '<input class="input note" type="text" data-note aria-label="What he said or got wrong" placeholder="What he said or got wrong" value="' + esc(a.note || "") + '"></div>' : "") + '</div>'; }
 function boardJump(iid) { var c = TCH.seq[TCH.pos]; if (!c || c.t !== "board") return null;
@@ -2037,9 +2066,9 @@ function showBoard(c, step) { var g = bdGroup(c, step), id = c.bd.ids[Math.max(0
 function chunkKey(c) { return c.t === "quiz" ? c.it.id : c.t === "drill" ? c.key : c.t === "question" ? c.b.id : c.key || null; }
 /* what one chunk is, in a few words: for the outline, the greyed lines and "up next" */
 /* LaTeX as plain text for short labels (outline, grey lines, up next): a cut-off \( … \) would show raw code */
-function texPlain(t) { return String(t).replace(/\\\(|\\\)|\\\[|\\\]/g, "").replace(/\\d?frac\{([^{}]*)\}\{([^{}]*)\}/g, "$1/$2").replace(/\\sqrt\{?([0-9a-z]+)\}?/g, "\u221a$1")
+function texPlain(t) { return String(t).replace(/\\(mathrm|text|textrm|mathbf|textbf|operatorname|mathit)\{([^{}]*)\}/g, "$2").replace(/\\(leqslant|leq|le)\b/g, "\u2264").replace(/\\(geqslant|geq|ge)\b/g, "\u2265").replace(/\\times\b/g, "\u00d7").replace(/\\(dfrac|tfrac)/g, "\\frac").replace(/\\\(|\\\)|\\\[|\\\]/g, "").replace(/\\d?frac\{([^{}]*)\}\{([^{}]*)\}/g, "$1/$2").replace(/\\sqrt\{?([0-9a-z]+)\}?/g, "\u221a$1")
   .replace(/\\(sin|cos|tan|sec|cosec|cot|ln|log)\b/g, " $1 ").replace(/\\(theta|alpha|beta|pi)\b/g, function (m, g) { return { theta: "\u03b8", alpha: "\u03b1", beta: "\u03b2", pi: "\u03c0" }[g]; })
-  .replace(/\\(,|;|!| )/g, " ").replace(/\\(left|right)/g, "").replace(/\^\{?2\}?/g, "\u00b2").replace(/\^\{?3\}?/g, "\u00b3").replace(/[{}]/g, "").replace(/\s+/g, " ").replace(/\b(sin|cos|tan|sec|cosec|cot|ln|log) \(/g, "$1(").trim(); }
+  .replace(/\\(,|;|!| )/g, " ").replace(/\\(left|right)/g, "").replace(/\^\{?2\}?/g, "\u00b2").replace(/\^\{?3\}?/g, "\u00b3").replace(/[{}]/g, "").replace(/\s+/g, " ").replace(/\b(sin|cos|tan|sec|cosec|cot|ln|log) \(/g, "$1(").replace(/\\[a-zA-Z]+/g, "").replace(/\s+/g, " ").trim(); }
 function shortOf(c, n) { n = n || 90; var t = c.t === "phase" ? c.p.name : c.t === "mod" ? c.b.name : c.t === "step" ? plain(c.it.html) : c.t === "text" ? plain(c.b.html) :
     c.t === "quizpick" ? "Choose the quiz questions" : c.t === "quiz" ? plain(c.it.q) : c.t === "drill" ? plain(c.d[0]) : c.t === "question" ? (c.b.label || "Exam question") :
     c.t === "fig" ? (plain(c.b.caption) || "Picture") : c.t === "board" ? (c.kind === "quiz" ? "Oral quiz: " : (c.title || "Quick questions") + ": ") + c.items.length + " questions" :
@@ -2095,7 +2124,7 @@ function drawTeach() {
       '<div class="tmenu" hidden>' + (PREP ? '<a class="btn sm pri" href="#/lesson/' + encodeURIComponent(L.id) + '/teach">Teach this lesson</a>' : "") + '<button class="btn sm" type="button" data-store>Add from the Store</button>' + (PREP ? "" : '<button class="btn sm" type="button" data-cvp>Canvas</button>') + '<button class="btn sm" type="button" data-warmup>Warm-up<span class="badge" id="wudue" hidden></span></button><button class="btn sm" type="button" data-suggest>Suggest a change</button><button class="btn sm trytoggle" type="button" data-trytoggle>' + (TRY ? "Leave try-out" : "Try-out") + '</button>' + LPAGES.map(function (q) { return '<button class="btn sm" type="button" data-phase="' + q[0] + '" data-real="">' + q[1] + '</button>'; }).join("") + '</div></span>' +
       (PREP ? "" : '<button class="btn sm" type="button" data-cvp aria-expanded="' + CV.open + '">Canvas</button>') + '<a class="btn sm" href="#/lesson/' + encodeURIComponent(L.id) + '/student" target="_blank" rel="noopener">Student view <svg class="icon sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17L17 7M9 7h8v8"></path></svg></a>' +
       '<span class="tag num"><span class="olab">Step </span>' + (TCH.pos + 1) + ' of ' + TCH.seq.length + '</span>' +
-      (PREP ? tag("Prepare", "line") + '<button class="btn sm" type="button" data-tgo="after" title="Used it from here? Log how much, the minutes and what carries over.">After<span class="olab"> the lesson</span></button><a class="btn sm pri" href="#/lesson/' + encodeURIComponent(L.id) + '/teach">Teach</a></div></div>' : (lv ? "" : previewing() ? '<button type="button" class="preview" data-pvhelp title="Nothing is recorded until you press Start lesson, verdicts included. You can still tick a step by hand.">Preview</button>'
+      (PREP ? tag("Prepare", "line") + '<a class="btn sm phoneonly" href="#/lesson/' + encodeURIComponent(L.id) + '/read" data-readv>Read</a><button class="btn sm" type="button" data-tgo="after" title="Used it from here? Log how much, the minutes and what carries over.">After<span class="olab"> the lesson</span></button><a class="btn sm pri" href="#/lesson/' + encodeURIComponent(L.id) + '/teach">Teach</a></div></div>' : (lv ? "" : previewing() ? '<button type="button" class="preview" data-pvhelp title="Nothing is recorded until you press Start lesson, verdicts included. You can still tick a step by hand.">Preview</button>'
         : '<button type="button" class="preview stopped" data-pvhelp title="The clock is stopped. Taught, Skip and verdicts still count.">Clock stopped</button>') +
       '<span class="clockpill' + (lv ? " live" : "") + '"><span class="dot"></span><span class="t" id="clk">0:00</span></span><button class="btn sm' + (lv ? "" : " pri") + (clockNag(lv) ? " nag" : "") + '" id="clkgo" type="button"></button>' + ((L.session.time.log || []).length && !endedLog(L.session.time.log) ? '<button class="btn sm danger" id="clkend" type="button" title="Stops the clock for good. Notes and times go under After the lesson.">End<span class="olab"> lesson</span></button>' : endedLog(L.session.time.log || []) ? '<button class="btn sm' + (L.session.feedback && L.session.feedback.at ? "" : " pri") + '" id="afterbtn" type="button" aria-expanded="' + !!$("#afterpop") + '">After<span class="olab"> the lesson</span></button>' : "") + '</div></div>') +
     (reals.length > 1 ? '<div class="flow ' + esc(subj) + ' tflow" aria-hidden="true">' + reals.map(function (p) { var on = p === c.p, past = c.p && reals.indexOf(p) < reals.indexOf(c.p);
@@ -2253,8 +2282,10 @@ document.addEventListener("click", function (e) { var t = e.target.closest && e.
 document.addEventListener("click", function (e) { var t = e.target.closest && e.target.closest("[data-vrmore]"), m = $(".vrail .vrmenu");
   if (!t) { if (m && !m.hidden && !e.target.closest(".vrmenu")) { m.hidden = true; var b = $("[data-vrmore]"); if (b) b.setAttribute("aria-expanded", "false"); } return; }
   if (!m) return; m.hidden = !m.hidden; t.setAttribute("aria-expanded", String(!m.hidden)); if (!m.hidden && !$(".vrmenu input[data-note]").value) $(".vrmenu input[data-note]").focus(); });
+/* on a phone the verdicts are a dock above the bottom bar (phone.css): the room for the card ends above it */
+function dockH() { var vr = PHONE.matches && $(".ctl.big.vrail"); return vr && getComputedStyle(vr).display !== "none" && vr.getBoundingClientRect().height > 0 ? vr.getBoundingClientRect().height + 8 : 0; }
 function fitBoard() { var bd = $(".chunk.cur .board"), foot = $(".tfoot"); if (!bd || !foot) return;
-  bd.style.maxHeight = Math.max(220, window.innerHeight - bd.getBoundingClientRect().top - foot.getBoundingClientRect().height - 34) + "px"; }
+  bd.style.maxHeight = Math.max(220, window.innerHeight - bd.getBoundingClientRect().top - foot.getBoundingClientRect().height - dockH() - 34) + "px"; }
 window.addEventListener("resize", function () { if (MODE === "teach") fitBoard(); });
 function redrawBoard() { var c = TCH.seq[TCH.pos], cur = $(".chunk.cur"); if (!c || c.t !== "board" || !cur) return;
   var y = $(".chunk.cur .board") && $(".chunk.cur .board").scrollTop; cur.innerHTML = stripHTML(c) + chunkHTML(c); maths(cur); loadImages(cur);
@@ -2262,7 +2293,7 @@ function redrawBoard() { var c = TCH.seq[TCH.pos], cur = $(".chunk.cur"); if (!c
 document.addEventListener("click", function (e) { var t = e.target.closest && e.target.closest("[data-vmore]"); if (!t) return; var st = t.closest(".vstrip"), on = !st.classList.contains("more"); st.classList.toggle("more", on); t.setAttribute("aria-expanded", String(on)); fitQ(); });
 function fitQ() { var cur = $(".chunk.cur.fit"), foot = $(".tfoot"); if (!cur || !foot) return;
   var fh = foot.getBoundingClientRect().height; if (fitQ.fh !== fh) { fitQ.fh = fh; document.documentElement.style.setProperty("--footh", fh + "px"); }   // only when it changed: setting it restyles the whole page
-  var room = Math.max(300, window.innerHeight - cur.getBoundingClientRect().top - fh - 22); cur.style.height = room + "px";
+  var room = Math.max(300, window.innerHeight - cur.getBoundingClientRect().top - fh - dockH() - 22); cur.style.height = room + "px";
   var left = cur.classList.contains("flipped") ? cur.querySelector(".fita") : cur.querySelector(".fitq"), ims = $$(".fig img", left).filter(function (i) { return !i.hidden; });
   var front = !cur.classList.contains("flipped") && $(".ansfront", left), more = front && $(".ansmore", left);
   if (front) { front.hidden = true; if (more) more.hidden = false; }   // the question's picture is sized first, leaving room for the "on the back" line
@@ -2278,7 +2309,7 @@ function fitPics(left, ims) {
 document.addEventListener("load", function (e) { if (MODE === "teach" && e.target && e.target.tagName === "IMG" && $(".chunk.cur.fit")) fitQ(); }, true);
 window.addEventListener("resize", function () { if (MODE !== "teach" || !L) return; fitQ(); });
 function fitBoards() { var f = $(".chunk.cur .tfig"), foot = $(".tfoot"); if (!f || !foot) return;
-  var cap = f.querySelector("figcaption"), room = window.innerHeight - f.getBoundingClientRect().top - foot.getBoundingClientRect().height - (cap ? cap.offsetHeight + 10 : 0) - 34;
+  var cap = f.querySelector("figcaption"), room = window.innerHeight - f.getBoundingClientRect().top - foot.getBoundingClientRect().height - dockH() - (cap ? cap.offsetHeight + 10 : 0) - 34;
   var im = f.querySelector("img"); if (im) im.style.maxHeight = Math.max(220, room) + "px"; }
 window.addEventListener("resize", function () { if (MODE === "teach") fitBoards(); });
 function warmCount() { var subj = (L.script && L.script.subject) || L.session.subject;

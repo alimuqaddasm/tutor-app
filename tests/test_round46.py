@@ -120,7 +120,7 @@ try:
 
         # ---------- 5. the phone
         fake, c, p, errs = ctx(390, 844)
-        for r, sel in (("#/", ".home"), ("#/plan", ".pweek"), ("#/lesson/" + A, ".teach3"), ("#/lesson/" + A + "/teach", ".teach3"), ("#/record", ".record"), ("#/exams", "#app :is(h1,h2,h3)")):
+        for r, sel in (("#/", ".home"), ("#/plan", ".pweek"), ("#/lesson/" + A, ".readv, .teach3"), ("#/lesson/" + A + "/teach", ".teach3"), ("#/record", ".record"), ("#/exams", "#app :is(h1,h2,h3)")):
             p.goto(B + r); p.wait_for_selector(sel, timeout=60000); p.wait_for_timeout(1200)
             sw = p.evaluate("document.documentElement.scrollWidth")
             ok("phone %s: no sideways scroll" % r, sw <= 390, sw)
