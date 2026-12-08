@@ -122,3 +122,10 @@ body.toc-open .runway{padding-top:calc(var(--s3) + env(safe-area-inset-top,0px))
 .xcard .xhead .btn{flex:1 1 auto}
 .xdays{grid-template-columns:repeat(2,minmax(0,1fr))}
 .xday{padding:var(--s3)}
+
+/* ---------- Read (Prepare on a phone) ---------- */
+.phoneonly,.tmini > a.btn.phoneonly{display:inline-flex}
+body.reading main{padding:0 var(--s3) var(--s6)}
+.rpart{padding:var(--s3) 14px}
+.rpart .fig img,.rpart img{max-width:100%;height:auto}
+.rpart .prose,.rpart .items{font-size:15px}

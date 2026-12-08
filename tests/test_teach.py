@@ -76,6 +76,7 @@ try:
         p.locator(".opart").nth(2).locator("summary").click(); time.sleep(.2); p.locator(".opart").nth(2).locator(".oc").nth(3).click(); time.sleep(.5)
         print("  after jump, drawer open:", p.evaluate("document.body.classList.contains('toc-open')"), pos(p), "| scrollWidth", p.evaluate("document.documentElement.scrollWidth"))
         p.screenshot(path=O + "9b-phone-teach.png")
+        p.evaluate("localStorage.setItem('tutor.prepview', 'steps')")   # 8 Dec: a phone opens Prepare as Read unless Steps was chosen
         p.goto(B + "#/lesson/2026-09-30-maths"); p.wait_for_selector(".teach3, .crumb button[data-phase]", timeout=60000)
         if p.locator(".teach3").count() == 0: p.click(".crumb button[data-phase]")
         p.wait_for_selector(".teach3", timeout=60000); time.sleep(1)
