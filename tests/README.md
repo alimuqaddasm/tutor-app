@@ -38,6 +38,7 @@ sign in with the GitHub CLI's token (`gh auth token`), read the real data repo, 
     python tests/runtest.py tests/test_round45.py   # round 45 (13 Nov, app v75, exams v33): the second speed pass: nothing is downloaded back after a save, Home opens from the view kept on the device and changes only what differs, the Teach outline stays on screen and always matches a new build, Record drawn once, morph(), one trip for an exam button (56 checks; own server on :8766; the 14 Exams checks need the local exam server and are skipped without it)
     python tests/runtest.py tests/test_round46.py   # round 46 (8 Dec, app v77): the plan as a queue (a miss moves the rest back), Remove and Put back, carried parts From last time, After the lesson (how much used, Not taught, parts), the phone at 390 px (36 checks; own server on :8767)
     python tests/runtest.py tests/test_round47.py   # round 47 (8 Dec, app v78): Read, the whole script on one page: a phone opens Prepare as Read, part chips jump, nothing recorded, Steps remembered, desktop and tablet unchanged (17 checks; own server on :8768)
+    python tests/runtest.py tests/test_round48.py   # round 48 (8 Dec, app v80): two students: the UK-1 | UK-2 switch (sidebar, Settings, phone top bar), each student's own lessons, plan days, make-up, warm-up, Home view, clock, break, next lesson and exam on the device; the bar while the other student's clock runs; saves go to their own student (42 checks; own server on :8769)
     cd worker && npx vitest run test/full.test.js   # ?full=1: the exam comes back with the answer to a change (7 tests)
     cd worker && npx vitest run test/warmup.test.js # the deck and the phone push on the exam server (8 tests)
 
@@ -85,6 +86,8 @@ The maths and QR checks load KaTeX and the QR library from cdnjs, so they need i
     python tests/runtest.py tests/test_round43.py   # round 43 (23 Oct): warm-up in step with the holiday pack: a wrong multiple choice becomes a picture card when he finishes the section, letters A to D, right letter never on his page (12 checks; needs the local exam server)
 
 Run on Linux: start the app yourself (`python -m http.server 8765` in this folder), then `python tests/runtest.py tests/<file>`.
+
+`test_round45.py` check "no lesson file was fetched for it" (Record) fails the same way on `main` before round 48 (8 Dec): two November scripts are fetched again.
 
 `test_round17.py` (18 checks) and `test_tryout.py` (13 checks) were brought up to date with the redesigned Teach page on 11 Nov 2026.
 `test_exams_tryout.py` had two checks written for the old Exams screens (the list shows the short title; a look-only exam has no boxes to type in). Fixed 11 Nov 2026 (26 checks; needs the local exam server).

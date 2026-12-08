@@ -12,7 +12,13 @@ function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function
 var CLEANED = new Map(), PLAINED = new Map();
 function clean(h) { h = h == null ? "" : String(h); if (!window.DOMPurify) return esc(h); var c = CLEANED.get(h);
   if (c === undefined) { if (CLEANED.size > 4000) CLEANED.clear(); c = DOMPurify.sanitize(h, { USE_PROFILES: { html: true, svg: true, svgFilters: true, mathMl: true } }); CLEANED.set(h, c); } return c; }
-function ls(k, v) { try { if (v === undefined) return localStorage.getItem(k); if (window.__tutorTry && /^tutor\.(s|review)\./.test(k)) return null; if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { return null; } }
+/* things kept on the device for one student only (8 Dec, two students): the running clock, the break, the next lesson,
+   the exam going on now and the Home view are kept under "<key>@<student>". A value kept before this (one student) moves to the student open now */
+var PERSTU = /^tutor\.(running|break|next|examlive|home)$/;
+function ls(k, v) { if (PERSTU.test(k)) { var sk = k + "@" + (lsRaw("tutor.student") || "UK-1");
+    if (v === undefined) { var x = lsRaw(sk); if (x == null) { x = lsRaw(k); if (x != null) { lsRaw(sk, x); lsRaw(k, null); } } return x; } return lsRaw(sk, v); }
+  return lsRaw(k, v); }
+function lsRaw(k, v) { try { if (v === undefined) return localStorage.getItem(k); if (window.__tutorTry && /^tutor\.(s|review)\./.test(k)) return null; if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { return null; } }
 var SUBJ = { chem: "Chemistry", maths: "Maths" };
 var DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], DAYL = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 var MONL = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -173,6 +179,38 @@ var urlCache = {};
 function fileURL(path) { var sha = shaOf(path); if (!sha) return Promise.resolve(null); if (urlCache[sha]) return Promise.resolve(urlCache[sha]);
   return blobBytes(sha).then(function (b) { var t = /\.png$/i.test(path) ? "image/png" : /\.mp4$/i.test(path) ? "video/mp4" : /\.webm$/i.test(path) ? "video/webm" : /\.pdf$/i.test(path) ? "application/pdf" : /\.svg$/i.test(path) ? "image/svg+xml" : "image/jpeg"; var u = URL.createObjectURL(new Blob([b], { type: t })); urlCache[sha] = u; return u; }); }
 function studentBase() { return "students/" + CFG.student + "/"; }
+/* the students, from config/app.json in the data repo (kept on the device so the first screen is right): {id, subjects, days, minutes} */
+var STUDENTS = (function () { try { var a = JSON.parse(lsRaw("tutor.students") || "null"); return Array.isArray(a) ? a : []; } catch (e) { return []; } })();
+function stuList() { var a = STUDENTS.map(function (s) { return s.id; }).filter(Boolean); if (a.indexOf(CFG.student) < 0) a.push(CFG.student); return a; }
+function stuCfg(id) { id = id || CFG.student; return STUDENTS.filter(function (s) { return s.id === id; })[0] || {}; }
+/* lesson days and minutes are the student's own (UK-2: Wed and Sat) */
+function applyStudent() { var c = stuCfg(), d = c.days;
+  OFFDAYS = Array.isArray(d) && d.length ? [0, 1, 2, 3, 4, 5, 6].filter(function (n) { return d.indexOf(DAY[n]) < 0; }) : [2, 5];
+  LESSON_MIN = Number(c.minutes) || 45; }
+function loadStudents() { if (!CFG.token) return Promise.resolve(); return loadTree().then(function () { return fileJSONro("config/app.json"); }).then(function (r) {
+    var a = r && r.data && r.data.students; if (!Array.isArray(a)) return; var was = JSON.stringify(STUDENTS); STUDENTS = a; if (JSON.stringify(a) === was) return;
+    lsRaw("tutor.students", JSON.stringify(a)); applyStudent(); stuSync(); var rt = route(); if (rt === "/" || rt.indexOf("/plan") === 0 || rt.indexOf("/settings") === 0) render(); }).catch(function () {}); }
+/* the other student's lesson clock running on this device */
+function otherRunning() { var out = null; stuList().forEach(function (s) { if (out || s === CFG.student) return; var r = null; try { r = JSON.parse(lsRaw("tutor.running@" + s) || "null"); } catch (e) {}
+    if (r && r.id && Date.now() - Date.parse(r.at || 0) < 4 * 3600000) out = { stu: s, id: r.id, at: r.at }; }); return out; }
+function stuSwitchHTML() { var o = otherRunning(); return stuList().map(function (s) { return '<button type="button" data-stu="' + esc(s) + '" aria-pressed="' + (s === CFG.student) + '"' + (o && o.stu === s ? ' class="stuclk" title="' + esc(s) + ': lesson clock running"' : "") + '>' + (o && o.stu === s ? '<span class="dot" aria-hidden="true"></span>' : "") + esc(s) + '</button>'; }).join(""); }
+function courseTags() { var sj = stuCfg().subjects || { maths: "Edexcel 9MA0 · Pure", chem: "AQA 7405 · Organic" };
+  return ["maths", "chem"].filter(function (k) { return sj[k]; }).map(function (k) { return tag('<span class="dot"></span>' + esc(sj[k]), k); }).join(""); }
+function stuSync() { var many = stuList().length > 1; document.body.classList.toggle("multistu", many);
+  $$(".stusw").forEach(function (el) { el.hidden = !many && !el.hasAttribute("data-always"); el.style.setProperty("--n", stuList().length); var h = stuSwitchHTML(); if (el.innerHTML !== h) el.innerHTML = h; }); otherBar(); }
+/* a bar on every page while the other student's lesson clock runs (Ali, 8 Dec: "clear indication that I am on the other student mid lesson") */
+function otherBar() { var o = otherRunning(), el = $("#otherbar"); document.body.classList.toggle("hasother", !!o); if (!o) { if (el) el.remove(); return; }
+  if (!el) { el = document.createElement("div"); el.id = "otherbar"; el.className = "nextbar otherbar"; el.setAttribute("role", "status"); document.body.appendChild(el); }
+  var h = '<span class="dot" aria-hidden="true"></span><span><b>' + esc(o.stu) + ' \u00b7 ' + esc(subjWord(o.id)) + ' clock running</b> since ' + esc(hhmm(o.at)) + '</span><button class="btn sm" type="button" data-stu="' + esc(o.stu) + '">Back to ' + esc(o.stu) + '</button>';
+  if (el.innerHTML !== h) el.innerHTML = h; }
+function switchStudent(id) { if (!id || id === CFG.student) return;
+  if (L && L.dirty) flush();
+  if (REV && REV.dirty) { clearTimeout(revSaveT); saveRevise(); }
+  lsRaw("tutor.student", id); L = null; MK = null; HOMEALL = []; REV = null; CARRY = {}; STORES = {}; ADDED = {}; OPENAT = null; STARTCLOCK = null; STU = null; TCH = { id: null, pos: 0, seq: [], open: {} };
+  applyStudent(); stuSync(); toast("Student: " + id);
+  var rb = $("#revbadge"); if (rb) { rb.hidden = true; rb.textContent = ""; } loadRevise().then(revBadge, function () {});   // the warm-up count is this student's
+  var r = route(); if (r.indexOf("/lesson/") === 0 || /^\/exams\/./.test(r) || r.indexOf("/new") === 0) location.hash = "#/"; else render(); }
+document.addEventListener("click", function (e) { var b = e.target.closest && e.target.closest("[data-stu]"); if (!b) return; e.preventDefault(); switchStudent(b.getAttribute("data-stu")); });
 function lessonBase(id) { return studentBase() + "lessons/" + id + "/"; }
 
 /* ---------------- status + toast ---------------- */
@@ -279,9 +317,9 @@ function flush() {
   if (TRY || !L || !L.dirty) return Promise.resolve();
   if (flushing) return flushing.then(function () { return L && L.dirty && !flushing ? flush() : null; });
   if (!navigator.onLine) { setSave("Offline · kept on device", true); return Promise.resolve(); }
-  var done; flushing = new Promise(function (r) { done = r; }); setSave("Saving…"); var mine = L, rev = mine.rev || 0; finalizeTime(mine.session);
+  var done; flushing = new Promise(function (r) { done = r; }); setSave("Saving…"); var mine = L, rev = mine.rev || 0, who = CFG.student; finalizeTime(mine.session);
   var path = lessonBase(mine.id) + "session.json";
-  function put(sha) { return putB64(path, b64enc(JSON.stringify(mine.session, null, 1)), CFG.student + " " + mine.id + ": lesson log (" + CFG.device + ")", sha); }
+  function put(sha) { return putB64(path, b64enc(JSON.stringify(mine.session, null, 1)), who + " " + mine.id + ": lesson log (" + CFG.device + ")", sha); }
   return put(mine.sha).catch(function (e) {
     if (e.status === 409 || e.status === 422) return gh("/repos/" + CFG.repo + "/contents/" + enc(path)).then(function (r) {
       var remote = r.status === 404 ? null : { data: JSON.parse(new TextDecoder().decode(b64bytes(r.json.content))), sha: r.json.sha };
@@ -309,7 +347,7 @@ function route() { return (location.hash || "#/").slice(1) || "/"; }
 window.addEventListener("hashchange", function () { micFixClose(); if (L && L.dirty) flush(); render(); window.scrollTo(0, 0); });
 function nav(r) { var k = r.indexOf("/record") === 0 ? "record" : r.indexOf("/settings") === 0 ? "settings" : r.indexOf("/revise") === 0 ? "revise" : r.indexOf("/videos") === 0 ? "videos" : r.indexOf("/exams") === 0 ? "exams" : r.indexOf("/plan") === 0 ? "plan" : "lessons";
   $$("[data-nav]").forEach(function (a) { if (a.getAttribute("data-nav") === k) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
-  $("#who").textContent = CFG.token ? CFG.student + " · " + CFG.device : ""; if (typeof subjSync === "function") subjSync(); }
+  $("#who").textContent = CFG.token ? CFG.student + " · " + CFG.device : ""; if (typeof subjSync === "function") subjSync(); stuSync(); }
 function render() {
   var r = route(); nav(r); document.body.removeAttribute("data-subject"); document.body.classList.remove("teaching", "student", "toc-open", "focus", "prep", "reading");
   if (!CFG.token && r.indexOf("/settings") !== 0) { location.hash = "#/settings"; return; }
@@ -337,7 +375,7 @@ function settingsView() {
   app.innerHTML = '<form class="wrap settings" id="setform" style="gap:0;max-width:1040px">' +
     '<header class="head" style="padding-bottom:var(--s6)"><div class="stack s2"><h1 class="t-page">Settings</h1><div class="tags">' + tag("This device only") + tag("Not saved to GitHub") + '</div></div><span class="tag lg" id="s-msg" aria-live="polite">Not tested yet</span></header>' +
     grp("s1", "GitHub", "Where the lessons live.", '<div class="card pad stack s5"><div class="field"><label for="s-token">GitHub key</label><input class="input" type="password" id="s-token" autocomplete="off" value="' + esc(CFG.token) + '" placeholder="github_pat_…"><div class="tags">' + tag("Fine-grained token") + tag("Contents: read and write") + tag("Stays in this browser") + '</div></div>' +
-      '<div class="cols3"><div class="field"><label for="s-repo">Repo</label><input class="input" type="text" id="s-repo" value="' + esc(CFG.repo) + '"></div><div class="field"><label for="s-dev">Device name</label><input class="input" type="text" id="s-dev" value="' + esc(CFG.device) + '" placeholder="Tablet, laptop"></div><div class="field"><label for="s-stu">Student</label><input class="input" type="text" id="s-stu" value="' + esc(CFG.student) + '"></div></div></div>') +
+      '<div class="cols3"><div class="field"><label for="s-repo">Repo</label><input class="input" type="text" id="s-repo" value="' + esc(CFG.repo) + '"></div><div class="field"><label for="s-dev">Device name</label><input class="input" type="text" id="s-dev" value="' + esc(CFG.device) + '" placeholder="Tablet, laptop"></div></div><div class="field"><span class="fl">Student</span><div class="subjsw stusw" role="group" aria-label="Student" data-always style="--n:' + stuList().length + '">' + stuSwitchHTML() + '</div><span class="hint">Students come from config/app.json in the tutoring repo. Each keeps its own lessons, plan, make-up, warm-up and exams.</span></div></div>') +
     grp("s2", "Exam server", "For the Exams tab.", '<div class="card pad cols2"><div class="field"><label for="s-xapi">Server address</label><input class="input" type="text" id="s-xapi" value="' + esc(ls("tutor.examApi") || window.EXAM_API || "") + '" placeholder="https://tutor-exams.workers.dev"></div><div class="field"><label for="s-xpw">Exam password</label><input class="input" type="password" id="s-xpw" autocomplete="off" value="' + esc(ls("tutor.examPw") || "") + '"></div></div>') +
     grp("s3", "Teaching", "How Teach behaves.", '<div class="card pad stack s5"><div class="field"><span class="fl">Teach flow</span><div class="cols2" role="group" aria-label="Teach flow">' +
       '<button class="choice" type="button" data-flow="steps" aria-pressed="' + (fl === "steps") + '"><b>Step by step</b><span class="tags">' + tag("Title screens") + tag("One point at a time") + '</span></button>' +
@@ -611,7 +649,7 @@ function homeHTML(items) {
     return '<div class="wd' + (d === t ? " today" : off ? " off" : "") + '"><span>' + DAY[dd.getDay()] + '</span><span class="n">' + dd.getDate() + '</span><span class="dots">' + (d === t ? "Today" : off ? "Off" : (byDay[d] || []).map(function (o) { return '<i class="' + esc(o.s) + ' ' + o.k + '" title="' + esc(o.tip) + '"></i>'; }).join("")) + '</span></div>'; }).join("") + '</div>';
   var mko = makeupSum(HOMEALL.length ? HOMEALL : items); mkSide(mko);
   var h = '<header class="phead"><div class="phead-row"><div class="stack s3" style="min-width:0"><h1>' + esc(DAYL[pdate(t).getDay()] + " " + pdate(t).getDate() + " " + MONL[pdate(t).getMonth()]) + '</h1><div class="tags">' +
-    (sp !== "all" ? subjTag(sp) : "") + tag(OFFDAYS.length ? [1, 2, 3, 4, 5, 6, 0].filter(function (d) { return OFFDAYS.indexOf(d) < 0; }).map(function (d) { return DAY[d]; }).join(" · ") : "Every day") + tag(LESSON_MIN + " min a subject") +
+    (stuList().length > 1 ? tag(esc(CFG.student), "stucode") : "") + (sp !== "all" ? subjTag(sp) : "") + tag(OFFDAYS.length ? [1, 2, 3, 4, 5, 6, 0].filter(function (d) { return OFFDAYS.indexOf(d) < 0; }).map(function (d) { return DAY[d]; }).join(" · ") : "Every day") + tag(LESSON_MIN + " min a subject") +
     (mko ? '<a class="mkchip" href="#mkcard" data-mkjump>Make-up owed <b class="num">' + Math.max(0, mko.owed) + '</b> min</a>' : "") + '</div></div>' + week + '</div></header>';
   /* today: the first lesson from today on that is not logged yet, else an invitation to draft one */
   var subs = sp === "all" ? ["maths", "chem"] : [sp], shown = {};
@@ -1296,7 +1334,7 @@ document.addEventListener("change", function (e) { if (e.target.hasAttribute && 
 document.addEventListener("change", function (e) { if (e.target.id !== "fb-makeup" || !L) return; L.session.makeup = e.target.checked; L.session.makeupAt = now(); touch(); toast(e.target.checked ? "Marked as a make-up lesson" : "Not a make-up lesson"); });
 document.addEventListener("submit", function (ev) {
   ev.preventDefault(); var f = ev.target;
-  if (f.id === "setform") { ls("tutor.token", $("#s-token").value.trim()); ls("tutor.repo", $("#s-repo").value.trim() || "alimuqaddasm/tutoring"); ls("tutor.device", $("#s-dev").value.trim() || "tablet"); ls("tutor.student", $("#s-stu").value.trim() || "UK-1");
+  if (f.id === "setform") { ls("tutor.token", $("#s-token").value.trim()); ls("tutor.repo", $("#s-repo").value.trim() || "alimuqaddasm/tutoring"); ls("tutor.device", $("#s-dev").value.trim() || "tablet"); 
     ls("tutor.examApi", $("#s-xapi").value.trim().replace(/\/+$/, "") || null); ls("tutor.examPw", $("#s-xpw").value || null);
     var nf = $("#s-font").value; if (nf !== (ls("tutor.font") || "jakarta")) { ls("tutor.font", nf); location.reload(); return; } TREE = null; HEADSHA = ""; OWN = []; ROJSON.clear(); nav(route()); testConnection().then(function () { if ($("#s-msg") && /\bok\b/.test($("#s-msg").className)) setTimeout(function () { location.hash = "#/"; }, 900); }); return; }
   if (f.id === "newform") { var id = $("#n-date").value + "-" + $("#n-subj").value;
@@ -1439,7 +1477,7 @@ function findQ(id) { var hit = null; phases().forEach(function (p) { (function w
 /* ---------------- record ---------------- */
 function recordView() {
   var sb = studentBase(), REC = { sj: "all", all: false };
-  function head() { return '<header class="stack s2"><h1 class="t-page">' + esc(CFG.student) + '’s record</h1><div class="tags">' + tag('<span class="dot"></span>Edexcel 9MA0 · Pure', "maths") + tag('<span class="dot"></span>AQA 7405 · Organic', "chem") + '</div></header>'; }
+  function head() { return '<header class="stack s2"><h1 class="t-page">' + esc(CFG.student) + '’s record</h1><div class="tags">' + courseTags() + '</div></header>'; }
   function draw(tree) {
     var ids = lessonIds(tree).filter(function (i) { return i.session; });
     return Promise.all([fileText(sb + "mistakes.jsonl"), fileText(sb + "tests.jsonl"), fileText(sb + "profile.md"), loadMakeup()].concat(ids.map(function (i) {
@@ -1547,7 +1585,7 @@ function loadRevise(force) {
     var local = null; try { local = JSON.parse(ls(revKey()) || "null"); } catch (e) {}
     var rv = (v[1] && v[1].data) || {};
     if (local && local.dirty) Object.keys(local.data).forEach(function (k) { var a = local.data[k], b = rv[k]; if (!b || String(a.last) > String(b.last)) rv[k] = a; });
-    REV = { ms: ms, rv: rv, sha: v[1] && v[1].sha, dirty: !!(local && local.dirty) }; if (REV.dirty) saveRevise(); return REV; });
+    REV = { ms: ms, rv: rv, sha: v[1] && v[1].sha, dirty: !!(local && local.dirty), stu: CFG.student, sb: sb, key: revKey() }; if (REV.dirty) saveRevise(); return REV; });
 }
 function dueList(subject) { if (!REV) return []; var t = todayIso(), tail = "|" + t + "|" + revSeed();
   return REV.ms.filter(function (m) { var r = REV.rv[m.key]; if (m.fixed && !r) return false; if (r && r.box >= GAPS.length) return false; if (subject && m.subject && m.subject !== subject) return false; return !r || r.due <= t; })
@@ -1560,14 +1598,15 @@ function markRevise(key, ok) { var r = REV.rv[key] || { box: 0, history: [] }, t
   r.due = !ok ? addDays(t, 1) : r.box >= GAPS.length ? "done" : addDays(t, GAPS[r.box - 1]);
   r.last = now(); r.history = (r.history || []).concat([{ d: t, ok: ok, by: CFG.device }]).slice(-12); REV.rv[key] = r; REV.dirty = true;
   if (TRY) { setSave("Try-out \u00b7 not saved"); return; }
-  ls(revKey(), JSON.stringify({ dirty: true, data: REV.rv })); clearTimeout(revSaveT); revSaveT = setTimeout(saveRevise, 2500); }
-function saveRevise() { if (TRY || !REV || !REV.dirty || !navigator.onLine) return; var path = studentBase() + "review.json", mine = JSON.parse(JSON.stringify(REV.rv));
-  function put(sha) { return putB64(path, b64enc(JSON.stringify(mine, null, 1)), CFG.student + ": mistakes warm-up (" + CFG.device + ")", sha); }
+  ls(REV.key || revKey(), JSON.stringify({ dirty: true, data: REV.rv })); clearTimeout(revSaveT); revSaveT = setTimeout(saveRevise, 2500); }
+/* saves to the student the cards belong to, even if the student is switched while it waits (8 Dec) */
+function saveRevise() { if (TRY || !REV || !REV.dirty || !navigator.onLine) return; var RV = REV, path = RV.sb + "review.json", mine = JSON.parse(JSON.stringify(RV.rv));
+  function put(sha) { return putB64(path, b64enc(JSON.stringify(mine, null, 1)), RV.stu + ": mistakes warm-up (" + CFG.device + ")", sha); }
   setSave("Saving…");
   put(REV.sha).catch(function (e) { if (e.status !== 409 && e.status !== 422) throw e;
     return gh("/repos/" + CFG.repo + "/contents/" + enc(path)).then(function (r) { var remote = r.status === 404 ? {} : JSON.parse(new TextDecoder().decode(b64bytes(r.json.content)));
-      Object.keys(remote).forEach(function (k) { if (!mine[k] || String(remote[k].last) > String(mine[k].last)) mine[k] = remote[k]; }); REV.rv = mine; return put(r.status === 404 ? null : r.json.sha); }); })
-  .then(function (sha) { REV.sha = sha; REV.dirty = false; ls(revKey(), JSON.stringify({ dirty: false, data: REV.rv })); setSave("Saved " + hhmm(now())); })
+      Object.keys(remote).forEach(function (k) { if (!mine[k] || String(remote[k].last) > String(mine[k].last)) mine[k] = remote[k]; }); RV.rv = mine; return put(r.status === 404 ? null : r.json.sha); }); })
+  .then(function (sha) { RV.sha = sha; RV.dirty = false; ls(RV.key, JSON.stringify({ dirty: false, data: RV.rv })); setSave("Saved " + hhmm(now())); })
   .catch(function () { setSave("Not saved · kept on device", true); }); }
 window.addEventListener("online", saveRevise);
 var revState = { i: 0, open: false, subj: null, box: null };
@@ -2528,7 +2567,7 @@ document.addEventListener("click", function (ev) { var t = ev.target.closest && 
     if (mine && L && (!oid || oid === L.id)) { logEventAt(e, null, when); if (e === "pause") ckJSON("tutor.break", null); drawLesson(); flush(); toast((e === "end" ? "Ended" : "Paused") + " at " + hhmm(when) + ". Change it under Times."); }
     else endElsewhere(oid, e, when); } });
 /* every few seconds: the break, a forgotten clock, and the next lesson */
-function clockWatch() { if (!CFG.token || $("#ckask")) return; var tnow = Date.now();
+function clockWatch() { if (!CFG.token) return; otherBar(); stuSync(); if ($("#ckask")) return; var tnow = Date.now();
   var bk = ckJSON("tutor.break"); if (bk && L && L.id === bk.id && MODE === "teach" && !PREP && !live() && tnow > bk.until) { if (replay(L.session.time.log).secs && L.session.status !== "finished") return clockAsk("break"); ckJSON("tutor.break", null); }
   var rn = runningLesson();
   var xs = L && MODE === "teach" && !PREP && !L.session.time.log.length && L.session.status !== "finished" ? examStartFor(L) : null;
@@ -3244,5 +3283,6 @@ window.TD = { cget: cget, cput: cput, tag: tag, subjTag: subjTag, topicStrTag: t
 
 /* browser tests only (localStorage tutor.test): read the app's state from the test */
 if (ls("tutor.test") === "1") window.__t = function (src) { return eval(src); };   // eslint-disable-line no-eval
+applyStudent(); stuSync(); loadStudents();
 render();
 })();

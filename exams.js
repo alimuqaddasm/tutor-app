@@ -166,7 +166,8 @@ function addDay(iso, n) { var p = String(iso).split("-"), d = new Date(+p[0], +p
 function drawList(repo, all) {
     var waiting = all == null; all = all || [];
     repo = repo.slice().sort(function (a, b) { return b.path.localeCompare(a.path); });
-    var server = all.filter(function (s) { return !s.practice; }), practice = all.filter(function (s) { return s.practice; });
+    var mineS = function (s) { return !s.sourcePath || s.sourcePath.indexOf(T.studentBase()) === 0; };   // only this student's practice copies (8 Dec)
+    var server = all.filter(function (s) { return !s.practice; }), practice = all.filter(function (s) { return s.practice && mineS(s); });
     var loaded = {}; server.forEach(function (s) { if (s.sourcePath) loaded[s.sourcePath] = s; });
     var pracOf = {}; practice.forEach(function (s) { if (s.sourcePath && !pracOf[s.sourcePath]) pracOf[s.sourcePath] = s; });
     var tag = T.tag, h = '<div class="wrap exams">' + listHead();

@@ -132,6 +132,7 @@ In Teach the verdicts are round buttons down the right edge (`.vrail`; in the ap
 - **Canvas** (Student view, 17 Oct): a white page on the ground, 1000 units wide, growing down. Only the page, the pen and faint page controls show; the list of questions lives in Teach (Canvas, a side sheet). A picked piece shows a dashed outline and three round 44 px handles: move, remove, resize. Pieces look like the Chemistry Tutor boards: a heading in Title Case at 40 px with a subject-colour rule under it, equations typeset and centred, solution lines a size smaller and indented under their question. Every size scales with the page (`--cvs`).
 - **Assignment cards** (Exams): the plan's `facts`, `scope`, `leftOut` and `todo` show as tags; the long `why` note folds under "Notes". Never a paragraph on the card.
 - **Bars:** `.topbar` and `.botbar`. The main action sits at the right end of the bottom bar.
+- **Student switch** (8 Dec): `.subjsw.stusw`, one button per student from `config/app.json` in the data repo, above the subject switch in the sidebar, in Settings, and in the phone's top bar in place of the logo. While the other student's lesson clock runs, that student's button has a `--live` dot and every page shows the bar `#otherbar` ("UK-1 · Maths clock running since 17:00", Back to UK-1). Each student keeps their own lesson days (`days`) and course labels (`subjects`) there.
 - **Phone** (under 760 px): the sidebar becomes a bottom bar of five tabs (Lessons, Warm-up, Exams, Record, More).
 
 ## How the app is wired (read before editing CSS or markup)

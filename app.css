@@ -21,6 +21,13 @@ img{max-width:100%}
 .subjsw{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;border-radius:var(--r-md);background:var(--sunk)}
 .subjsw button{min-height:40px;border:0;border-radius:10px;background:transparent;font-size:var(--fs-sm);font-weight:600;color:var(--text-2);cursor:pointer}
 .subjsw button[aria-pressed="true"]{background:var(--surface);color:var(--text);box-shadow:0 1px 2px rgba(27,33,48,.08)}
+/* the student switch (8 Dec): the subject switch's look, one button per student; a live dot while that student's clock runs */
+.stusw{grid-template-columns:repeat(var(--n,2),minmax(0,1fr))}
+.stusw[hidden]{display:none}
+.stusw button{display:inline-flex;align-items:center;justify-content:center;gap:6px;font-variant-numeric:tabular-nums}
+.stusw button .dot{width:8px;height:8px;border-radius:50%;background:var(--live);flex:none}
+.stusw button.stuclk{color:var(--live-ink)}
+.field .stusw{max-width:340px}
 .side .nav a{font-size:var(--fs-md)}
 .side .nav a svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .side .nav a[aria-current="page"]{background:var(--selected);color:var(--text);font-weight:600}
@@ -37,6 +44,7 @@ main{max-width:1180px;width:100%;margin:0 auto;padding:var(--s7) var(--s7) var(-
   .side{position:static;height:auto;flex-direction:row;align-items:center;flex-wrap:wrap;gap:var(--s3);padding:var(--s3) var(--s4);padding-top:calc(var(--s3) + env(safe-area-inset-top,0px));border-right:0;border-bottom:1px solid var(--line)}
   .brand small{display:none}
   .subjsw{flex:1 1 220px;max-width:340px}
+  .side .stusw{flex:0 1 180px}
   .mkside{display:none}
   .side-foot{margin:0 0 0 auto;flex-direction:row;align-items:center;padding:0}
   .side-foot .btn{width:auto}
@@ -1160,6 +1168,7 @@ body[data-subject="maths"] :is(.qtext,.stu-q) .katex{font-size:1.08em}
   .brand > span:not(.logo),.brand small,.side-foot{display:none}
   .side{flex-wrap:nowrap;justify-content:space-between}
   .subjsw{flex:0 1 260px}
+  .side .stusw{flex:0 1 150px}
   .phead .week{display:none}
   .phead .tags > .tag:not(.mkchip){display:none}
   .phead h1{font-size:var(--fs-xl)}
@@ -1242,6 +1251,11 @@ body.edgeflash::after{content:"";position:fixed;inset:0;z-index:119;pointer-even
 @keyframes edgeflash{0%,100%{opacity:0}50%{opacity:1}}
 .nextbar{position:fixed;left:50%;bottom:var(--s4);transform:translateX(-50%);z-index:90;display:flex;align-items:center;gap:var(--s3);max-width:calc(100vw - 32px);box-sizing:border-box;padding:var(--s2) var(--s2) var(--s2) var(--s4);border-radius:var(--r-full);background:var(--live-wash);border:1px solid var(--live-line);color:var(--live-ink);box-shadow:var(--raise)}
 .nextbar .dot{width:10px;height:10px;border-radius:50%;background:var(--live);flex:none}
+/* the other student's clock: at the top, so it never sits on the next-lesson bar or the Teach buttons */
+.otherbar{top:var(--s3);bottom:auto;z-index:95}
+body.teaching .otherbar{top:auto;bottom:calc(var(--footh,72px) + var(--s3))}
+/* the page moves down to make room for it */
+body.hasother:not(.teaching):not(.student) main{padding-top:calc(var(--s7) + 56px)}
 body.teaching .nextbar{bottom:calc(var(--footh,72px) + var(--s3))}
 .tapfix{margin-bottom:var(--s5);max-width:none}
 @media (prefers-reduced-motion:reduce){body.edgeflash::after,.ckcard .ckdot{animation:none}}

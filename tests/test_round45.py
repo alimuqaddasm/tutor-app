@@ -92,7 +92,7 @@ try:
 
         # ---------- 2. Home: at once from the kept view, then only what differs
         p.wait_for_timeout(1200)
-        snap = p.evaluate("(() => { const o = JSON.parse(localStorage.getItem('tutor.home') || 'null'); return o && { k: o.k, n: o.h.length }; })()")
+        snap = p.evaluate("(() => { const o = JSON.parse(localStorage.getItem('tutor.home@UK-1') || 'null'); return o && { k: o.k, n: o.h.length }; })()")
         ok("Home's view is kept on the device, for this student, filter and day", snap and snap["n"] > 2000 and snap["k"].startswith(REPO + "|UK-1|all|"), snap)
         fake.delay = 1.2; p.reload(); p.wait_for_selector(".home", timeout=30000)
         first = p.evaluate("window.__home"); states = p.evaluate("window.__states")
@@ -111,10 +111,10 @@ try:
             return strip(live).isEqualNode(strip(want)); })()""")
         ok("  and it is exactly what a new build would give", same)
         # a kept view from another day or filter is never used
-        good = p.evaluate("localStorage.getItem('tutor.home')")
-        p.evaluate("(() => { const o = JSON.parse(localStorage.getItem('tutor.home')); o.k = o.k.replace(/\\d{4}-\\d\\d-\\d\\d/, '2001-01-01'); localStorage.setItem('tutor.home', JSON.stringify(o)); })()")
+        good = p.evaluate("localStorage.getItem('tutor.home@UK-1')")
+        p.evaluate("(() => { const o = JSON.parse(localStorage.getItem('tutor.home@UK-1')); o.k = o.k.replace(/\\d{4}-\\d\\d-\\d\\d/, '2001-01-01'); localStorage.setItem('tutor.home@UK-1', JSON.stringify(o)); })()")
         ok("a view kept on another day is not used", T("homeSnap()") == "")
-        p.evaluate("s => { const o = JSON.parse(s); o.k = o.k.replace(/\\|v\\d+$/, '|v1'); localStorage.setItem('tutor.home', JSON.stringify(o)); }", good)
+        p.evaluate("s => { const o = JSON.parse(s); o.k = o.k.replace(/\\|v\\d+$/, '|v1'); localStorage.setItem('tutor.home@UK-1', JSON.stringify(o)); }", good)
         ok("a view drawn by an older version of the app is not used", T("homeSnap()") == "" and p.evaluate("s => /\\|v\\d+$/.test(JSON.parse(s).k)", good))
         T("lessonsView()"); p.wait_for_timeout(1500)
         ok("  and today's view replaces it", T("homeSnap().length") > 2000)
