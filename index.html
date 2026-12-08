@@ -21,14 +21,15 @@ document.write('<link rel="stylesheet" media="print" onload="this.media=\'all\'"
 <!-- fonts load without holding up the page. Tinos and Arimo stand in for Times and Arial in exam questions -->
 <link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=Tinos:ital,wght@0,400;0,700;1,400&family=Arimo:ital,wght@0,400;0,700;1,400&display=swap">
 <link rel="stylesheet" href="design.css?v=8">
-<link rel="stylesheet" href="app.css?v=64">
-<link rel="stylesheet" href="phone.css?v=4" media="(max-width:600px)">
+<link rel="stylesheet" href="app.css?v=65">
+<link rel="stylesheet" href="phone.css?v=5" media="(max-width:600px)">
 <script src="vendor/purify.min.js" defer></script>
 </head>
 <body class="cd">
 <div class="shell">
 <aside class="side" aria-label="Main">
   <a class="brand" href="#/"><span class="logo" aria-hidden="true"></span><span>Tutor Desk</span><small id="who"></small></a>
+  <div class="subjsw stusw" id="stusw" role="group" aria-label="Student" hidden></div>
   <div class="subjsw" role="group" aria-label="Subject">
     <button type="button" data-subj="all">Both</button><button type="button" data-subj="chem">Chem</button><button type="button" data-subj="maths">Maths</button>
   </div>
@@ -52,9 +53,9 @@ document.write('<link rel="stylesheet" media="print" onload="this.media=\'all\'"
 <script src="exam-config.js?v=2"></script>
 <script src="title.js?v=1"></script>
 <script src="board.js?v=3" defer></script>
-<script src="app.js?v=79" defer></script>
+<script src="app.js?v=80" defer></script>
 <script src="vendor/qrcode.js" defer></script>
 <script src="paper.js?v=4" defer></script>
-<script src="exams.js?v=33" defer></script>
+<script src="exams.js?v=34" defer></script>
 </body>
 </html>

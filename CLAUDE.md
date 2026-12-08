@@ -33,6 +33,7 @@ Old versions are git tags, not folders: `v1-before-redesign`, `v2-liked`. Teach 
 - **Reading.** `fileJSON()` gives a fresh copy to change. `fileJSONro()` gives one shared copy for screens that only read (Home, Record): never change what it returns.
 - **Drawing.** `morph(el, html)` changes only what differs. It is used for Home and for the Teach outline. Use it only where no listener or canvas drawing hangs on the nodes themselves. A box that is filled in a moment later gets `data-keep`.
 - **Home** opens from the view kept on the device (`tutor.home`, only on the same day, student and subject filter), then the real data changes what differs.
+- **Two students** (8 Dec): `ls()` keeps `tutor.running`, `tutor.break`, `tutor.next`, `tutor.examlive` and `tutor.home` per student (`<key>@UK-2`), so callers use the plain names. Anything that saves later (a timer, a retry) must take the student and path when it starts, not when it fires (see `saveRevise`). `switchStudent()` resets the in-memory state.
 - **Exams.** The list, an exam page and the marking page show the copy kept on the device first. A change sent to the exam server with `?full=1` gets the exam back in the same answer (one trip, not two). `worker/` must be deployed for that; an older server is asked the old way.
 
 ## Working rules
