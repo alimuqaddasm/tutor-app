@@ -14,7 +14,7 @@
 .side .nav .badge{left:calc(50% + 4px);min-width:18px;height:16px;padding:0 4px;font-size:10px}
 main{padding:var(--s4) var(--s3) 112px}
 body.focus main{padding-top:var(--s4)}
-.toast{bottom:calc(76px + env(safe-area-inset-bottom,0px));left:var(--s3);right:var(--s3);max-width:none}
+.toast{bottom:calc(76px + env(safe-area-inset-bottom,0px));left:var(--s3);right:var(--s3);max-width:none;transform:none;justify-content:center;text-align:center}
 
 /* ---------- shared pieces ---------- */
 .phead{margin:calc(-1 * var(--s4)) calc(-1 * var(--s3)) var(--s4);padding:var(--s4) var(--s3) var(--s3)}
@@ -179,3 +179,16 @@ body[data-subject="maths"] .brow.open .bbody > .qtext{font-size:1.1rem}
 .jump.seg{display:flex;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;max-width:100%}
 .jump.seg a{flex:none;white-space:nowrap}
 #tl .tbl th:nth-child(3),#tl .tbl td:nth-child(3),#tl .tbl th:nth-child(4),#tl .tbl td:nth-child(4){display:none}
+
+/* ---------- Exams on a phone (8 Dec): the live list, marking ---------- */
+.xq.run{grid-template-columns:auto minmax(0,1fr) auto;gap:var(--s2);padding:var(--s3)}
+.xq.run > [data-saved],.xq.run > .xq-look{grid-column:1 / -1}
+.xq-look{min-width:0;max-width:100%;overflow:hidden}
+.xq-look img,.xq-fig{max-width:100%;height:auto}
+.xt-markrow{flex-direction:column;align-items:stretch;gap:var(--s3)}
+.xt-markrow .xt-grow,.xt-markrow label{width:100%}
+.xmark .xt-markrow{padding:var(--s4)}
+.xt-score{font-size:18px;max-width:120px}
+/* the marking bar (Total, Previous, Next, Save) sits above the bottom menu, not under it */
+.xmfoot{bottom:calc(66px + env(safe-area-inset-bottom,0px));padding:var(--s2) var(--s3);gap:var(--s2)}
+.xmfoot .btn{flex:1 1 auto}
