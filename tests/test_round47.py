@@ -59,6 +59,28 @@ try:
         p.locator(".tmini a[data-readv]").click(); p.wait_for_selector(".readv", timeout=10000); p.wait_for_timeout(300)
         p.goto(B + "#/"); p.wait_for_selector(".home"); p.goto(B + "#/lesson/" + LID); p.wait_for_selector(".readv", timeout=10000)
         ok("  Read in the bar makes Read the phone's choice again", p.evaluate("location.hash").endswith("/read"))
+        # round 2 (Ali's photos of 8 Dec): verdicts you can see on a phone, nothing floating in Prepare
+        p.goto(B + "#/lesson/" + LID); p.wait_for_selector(".teach3, .readv"); p.wait_for_timeout(300)
+        p.evaluate("localStorage.setItem('tutor.prepview', 'steps')"); p.goto(B + "#/"); p.wait_for_selector(".home"); p.goto(B + "#/lesson/" + LID); p.wait_for_selector(".teach3"); p.wait_for_timeout(600)
+        for _ in range(3): p.locator(".tfoot .btn.next").click(); p.wait_for_timeout(500)
+        ok("Prepare on a phone: no verdict strip over the screen", not p.locator(".ctl.big.vrail:visible").count())
+        ok("  and Teach is in the top bar", p.locator(".tmini > a.btn.pri").is_visible())
+        p.goto(B + "#/lesson/" + LID + "/teach"); p.wait_for_selector(".teach3"); p.wait_for_timeout(800)
+        p.locator("#clkgo").click(); p.wait_for_timeout(500)
+        for _ in range(3):
+            if p.locator(".ctl.big.vrail:visible").count(): break
+            p.locator(".tfoot .btn.next").click(); p.wait_for_timeout(600)
+        labs = p.evaluate("[...document.querySelectorAll('.ctl.big.vrail .vlab')].filter(e => e.offsetWidth).map(e => e.textContent)")
+        ok("Teach on a phone: the verdicts carry their names", all(x in labs for x in ("Right", "Partly", "Wrong", "Wording", "Terminology", "No answer", "Note")), labs)
+        big = p.evaluate("(() => { const r = document.querySelector('.ctl.big.vrail .vr-right').getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; })()")
+        ok("  Right is a big target", big[0] >= 100 and big[1] >= 44, big)
+        dock = p.evaluate("(() => { const v = document.querySelector('.ctl.big.vrail').getBoundingClientRect(), f = document.querySelector('.tfoot').getBoundingClientRect(), c = document.querySelector('.chunk.cur').getBoundingClientRect(); return { dockBottom: v.bottom, footTop: f.top, right: v.right }; })()")
+        ok("  the dock sits above the bottom bar, inside the screen", dock["dockBottom"] <= dock["footTop"] + 1 and dock["right"] <= 390, dock)
+        p.locator(".ctl.big.vrail .vr-partly").tap(); p.wait_for_timeout(300)
+        p.locator(".ctl.big.vrail .vr-more").tap(); p.wait_for_timeout(300)
+        p.locator(".vrmenu input[data-note]").fill("Half right"); p.wait_for_timeout(500)
+        ans = json.loads(p.evaluate("__t('JSON.stringify(L.session.answers)')"))
+        ok("  Partly and a note are saved on the question", any(a.get("v") == "partly" and a.get("note") == "Half right" for a in ans.values()), ans)
         ok("no script error on the phone", not errs, errs[:2])
         c.close()
         for w in (1440, 800):

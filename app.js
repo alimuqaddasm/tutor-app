@@ -1834,11 +1834,11 @@ var VRAIL = [["right", "Right"], ["partly", "Partly"], ["wording", "Wording"], [
 VIC.wording = '<b aria-hidden="true">≈</b>'; VIC.terminology = '<b aria-hidden="true">Aa</b>'; VIC.skipped = '<b aria-hidden="true">−</b>';
 function vrail(id, a, q, o) { a = a || {}; o = o || {}; var off = id ? "" : " disabled";
   return '<div class="ctl big vrail' + (id ? "" : " idle") + (asked_(a.v) ? " has" : "") + '"' + (id ? ' data-item="' + esc(id) + '" data-q="' + esc(String(q || "").slice(0, 160)) + '"' : "") + ' role="toolbar" aria-label="How he did">' +
-    (o.flip ? '<button class="vr vr-flip" type="button" ' + o.flip + ' aria-pressed="' + !!o.flipped + '" title="Answer side (A)" aria-label="Answer side"' + (o.flipHidden ? " hidden" : "") + '><span class="vd">A</span><kbd>A</kbd></button><span class="vrsep" aria-hidden="true"></span>' : "") +
-    VRAIL.map(function (v) { return '<button class="v vr vr-' + v[0] + '" type="button" data-v="' + v[0] + '" aria-pressed="' + (a.v === v[0]) + '" title="' + v[1] + ' (' + VKEY[v[0]] + ')" aria-label="' + v[1] + '"' + off + '><span class="vd">' + VIC[v[0]] + '</span><kbd>' + VKEY[v[0]] + '</kbd></button>'; }).join("") +
+    (o.flip ? '<button class="vr vr-flip" type="button" ' + o.flip + ' aria-pressed="' + !!o.flipped + '" title="Answer side (A)" aria-label="Answer side"' + (o.flipHidden ? " hidden" : "") + '><span class="vd">A</span><span class="vlab">Answer</span><kbd>A</kbd></button><span class="vrsep" aria-hidden="true"></span>' : "") +
+    VRAIL.map(function (v) { return '<button class="v vr vr-' + v[0] + '" type="button" data-v="' + v[0] + '" aria-pressed="' + (a.v === v[0]) + '" title="' + v[1] + ' (' + VKEY[v[0]] + ')" aria-label="' + v[1] + '"' + off + '><span class="vd">' + VIC[v[0]] + '</span><span class="vlab">' + v[1] + '</span><kbd>' + VKEY[v[0]] + '</kbd></button>'; }).join("") +
     '<span class="vrsep" aria-hidden="true"></span>' +
-    (SR ? '<button class="vr vr-mic" type="button" data-mic title="Say what he said: tap, speak, it stops by itself (or hold M)" aria-label="Say what he said"' + off + '><span class="vd">' + VIC.mic + '</span><span class="vt">Say it</span><kbd>M</kbd></button>' : "") +
-    '<button class="vr vr-more" type="button" data-vrmore aria-expanded="false" aria-pressed="' + !!(a.note || a.m != null) + '" title="' + (o.marks ? "Marks and what he said" : "What he said") + '" aria-label="' + (o.marks ? "Marks and note" : "Note") + '"' + off + '><span class="vd">' + VIC.more + '</span></button>' +
+    (SR ? '<button class="vr vr-mic" type="button" data-mic title="Say what he said: tap, speak, it stops by itself (or hold M)" aria-label="Say what he said"' + off + '><span class="vd">' + VIC.mic + '</span><span class="vt">Say it</span><span class="vlab">Say it</span><kbd>M</kbd></button>' : "") +
+    '<button class="vr vr-more" type="button" data-vrmore aria-expanded="false" aria-pressed="' + !!(a.note || a.m != null) + '" title="' + (o.marks ? "Marks and what he said" : "What he said") + '" aria-label="' + (o.marks ? "Marks and note" : "Note") + '"' + off + '><span class="vd">' + VIC.more + '</span><span class="vlab">' + (o.marks ? "Marks, note" : "Note") + '</span></button>' +
     (id ? '<div class="vrmenu" hidden>' + (o.marks ? '<label class="mkin">Marks <input class="input mk" type="number" min="0" step="0.5" inputmode="decimal" aria-label="Marks out of ' + esc(o.marks) + '" data-mk value="' + (a.m != null ? esc(a.m) : "") + '"><span class="hint num">/ ' + esc(o.marks) + '</span></label>' : "") +
       '<input class="input note" type="text" data-note aria-label="What he said or got wrong" placeholder="What he said or got wrong" value="' + esc(a.note || "") + '"></div>' : "") + '</div>'; }
 function boardJump(iid) { var c = TCH.seq[TCH.pos]; if (!c || c.t !== "board") return null;
@@ -2066,9 +2066,9 @@ function showBoard(c, step) { var g = bdGroup(c, step), id = c.bd.ids[Math.max(0
 function chunkKey(c) { return c.t === "quiz" ? c.it.id : c.t === "drill" ? c.key : c.t === "question" ? c.b.id : c.key || null; }
 /* what one chunk is, in a few words: for the outline, the greyed lines and "up next" */
 /* LaTeX as plain text for short labels (outline, grey lines, up next): a cut-off \( … \) would show raw code */
-function texPlain(t) { return String(t).replace(/\\\(|\\\)|\\\[|\\\]/g, "").replace(/\\d?frac\{([^{}]*)\}\{([^{}]*)\}/g, "$1/$2").replace(/\\sqrt\{?([0-9a-z]+)\}?/g, "\u221a$1")
+function texPlain(t) { return String(t).replace(/\\(mathrm|text|textrm|mathbf|textbf|operatorname|mathit)\{([^{}]*)\}/g, "$2").replace(/\\(leqslant|leq|le)\b/g, "\u2264").replace(/\\(geqslant|geq|ge)\b/g, "\u2265").replace(/\\times\b/g, "\u00d7").replace(/\\(dfrac|tfrac)/g, "\\frac").replace(/\\\(|\\\)|\\\[|\\\]/g, "").replace(/\\d?frac\{([^{}]*)\}\{([^{}]*)\}/g, "$1/$2").replace(/\\sqrt\{?([0-9a-z]+)\}?/g, "\u221a$1")
   .replace(/\\(sin|cos|tan|sec|cosec|cot|ln|log)\b/g, " $1 ").replace(/\\(theta|alpha|beta|pi)\b/g, function (m, g) { return { theta: "\u03b8", alpha: "\u03b1", beta: "\u03b2", pi: "\u03c0" }[g]; })
-  .replace(/\\(,|;|!| )/g, " ").replace(/\\(left|right)/g, "").replace(/\^\{?2\}?/g, "\u00b2").replace(/\^\{?3\}?/g, "\u00b3").replace(/[{}]/g, "").replace(/\s+/g, " ").replace(/\b(sin|cos|tan|sec|cosec|cot|ln|log) \(/g, "$1(").trim(); }
+  .replace(/\\(,|;|!| )/g, " ").replace(/\\(left|right)/g, "").replace(/\^\{?2\}?/g, "\u00b2").replace(/\^\{?3\}?/g, "\u00b3").replace(/[{}]/g, "").replace(/\s+/g, " ").replace(/\b(sin|cos|tan|sec|cosec|cot|ln|log) \(/g, "$1(").replace(/\\[a-zA-Z]+/g, "").replace(/\s+/g, " ").trim(); }
 function shortOf(c, n) { n = n || 90; var t = c.t === "phase" ? c.p.name : c.t === "mod" ? c.b.name : c.t === "step" ? plain(c.it.html) : c.t === "text" ? plain(c.b.html) :
     c.t === "quizpick" ? "Choose the quiz questions" : c.t === "quiz" ? plain(c.it.q) : c.t === "drill" ? plain(c.d[0]) : c.t === "question" ? (c.b.label || "Exam question") :
     c.t === "fig" ? (plain(c.b.caption) || "Picture") : c.t === "board" ? (c.kind === "quiz" ? "Oral quiz: " : (c.title || "Quick questions") + ": ") + c.items.length + " questions" :
@@ -2282,8 +2282,10 @@ document.addEventListener("click", function (e) { var t = e.target.closest && e.
 document.addEventListener("click", function (e) { var t = e.target.closest && e.target.closest("[data-vrmore]"), m = $(".vrail .vrmenu");
   if (!t) { if (m && !m.hidden && !e.target.closest(".vrmenu")) { m.hidden = true; var b = $("[data-vrmore]"); if (b) b.setAttribute("aria-expanded", "false"); } return; }
   if (!m) return; m.hidden = !m.hidden; t.setAttribute("aria-expanded", String(!m.hidden)); if (!m.hidden && !$(".vrmenu input[data-note]").value) $(".vrmenu input[data-note]").focus(); });
+/* on a phone the verdicts are a dock above the bottom bar (phone.css): the room for the card ends above it */
+function dockH() { var vr = PHONE.matches && $(".ctl.big.vrail"); return vr && getComputedStyle(vr).display !== "none" && vr.getBoundingClientRect().height > 0 ? vr.getBoundingClientRect().height + 8 : 0; }
 function fitBoard() { var bd = $(".chunk.cur .board"), foot = $(".tfoot"); if (!bd || !foot) return;
-  bd.style.maxHeight = Math.max(220, window.innerHeight - bd.getBoundingClientRect().top - foot.getBoundingClientRect().height - 34) + "px"; }
+  bd.style.maxHeight = Math.max(220, window.innerHeight - bd.getBoundingClientRect().top - foot.getBoundingClientRect().height - dockH() - 34) + "px"; }
 window.addEventListener("resize", function () { if (MODE === "teach") fitBoard(); });
 function redrawBoard() { var c = TCH.seq[TCH.pos], cur = $(".chunk.cur"); if (!c || c.t !== "board" || !cur) return;
   var y = $(".chunk.cur .board") && $(".chunk.cur .board").scrollTop; cur.innerHTML = stripHTML(c) + chunkHTML(c); maths(cur); loadImages(cur);
@@ -2291,7 +2293,7 @@ function redrawBoard() { var c = TCH.seq[TCH.pos], cur = $(".chunk.cur"); if (!c
 document.addEventListener("click", function (e) { var t = e.target.closest && e.target.closest("[data-vmore]"); if (!t) return; var st = t.closest(".vstrip"), on = !st.classList.contains("more"); st.classList.toggle("more", on); t.setAttribute("aria-expanded", String(on)); fitQ(); });
 function fitQ() { var cur = $(".chunk.cur.fit"), foot = $(".tfoot"); if (!cur || !foot) return;
   var fh = foot.getBoundingClientRect().height; if (fitQ.fh !== fh) { fitQ.fh = fh; document.documentElement.style.setProperty("--footh", fh + "px"); }   // only when it changed: setting it restyles the whole page
-  var room = Math.max(300, window.innerHeight - cur.getBoundingClientRect().top - fh - 22); cur.style.height = room + "px";
+  var room = Math.max(300, window.innerHeight - cur.getBoundingClientRect().top - fh - dockH() - 22); cur.style.height = room + "px";
   var left = cur.classList.contains("flipped") ? cur.querySelector(".fita") : cur.querySelector(".fitq"), ims = $$(".fig img", left).filter(function (i) { return !i.hidden; });
   var front = !cur.classList.contains("flipped") && $(".ansfront", left), more = front && $(".ansmore", left);
   if (front) { front.hidden = true; if (more) more.hidden = false; }   // the question's picture is sized first, leaving room for the "on the back" line
@@ -2307,7 +2309,7 @@ function fitPics(left, ims) {
 document.addEventListener("load", function (e) { if (MODE === "teach" && e.target && e.target.tagName === "IMG" && $(".chunk.cur.fit")) fitQ(); }, true);
 window.addEventListener("resize", function () { if (MODE !== "teach" || !L) return; fitQ(); });
 function fitBoards() { var f = $(".chunk.cur .tfig"), foot = $(".tfoot"); if (!f || !foot) return;
-  var cap = f.querySelector("figcaption"), room = window.innerHeight - f.getBoundingClientRect().top - foot.getBoundingClientRect().height - (cap ? cap.offsetHeight + 10 : 0) - 34;
+  var cap = f.querySelector("figcaption"), room = window.innerHeight - f.getBoundingClientRect().top - foot.getBoundingClientRect().height - dockH() - (cap ? cap.offsetHeight + 10 : 0) - 34;
   var im = f.querySelector("img"); if (im) im.style.maxHeight = Math.max(220, room) + "px"; }
 window.addEventListener("resize", function () { if (MODE === "teach") fitBoards(); });
 function warmCount() { var subj = (L.script && L.script.subject) || L.session.subject;

@@ -1503,3 +1503,6 @@ body.reading .shell{grid-template-columns:minmax(0,1fr)}
 .readv .qbar .chip{flex:none}
 .rend{display:flex;flex-wrap:wrap;gap:var(--s2)}
 .rend .btn{flex:1 1 auto}
+
+/* verdict names under the buttons: shown only on a phone (phone.css), where the buttons sit in a dock above Next */
+.vr .vlab{display:none}

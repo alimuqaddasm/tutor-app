@@ -129,3 +129,53 @@ body.reading main{padding:0 var(--s3) var(--s6)}
 .rpart{padding:var(--s3) 14px}
 .rpart .fig img,.rpart img{max-width:100%;height:auto}
 .rpart .prose,.rpart .items{font-size:15px}
+
+/* ---------- round 2 (8 Dec, Ali's photos): verdicts you can see and hit ---------- */
+/* the verdicts as a dock above Next: Right, Partly, Wrong big on top; Answer, Wording, Terminology, No answer, Say it, Note below */
+.ctl.big.vrail{left:6px;right:6px;bottom:calc(var(--footh,72px) + 4px);display:flex;flex-wrap:wrap;justify-content:flex-start;gap:4px;padding:6px;border-radius:var(--r-lg);box-shadow:var(--raise)}
+.ctl.big.vrail .vr{flex:1 1 calc(16.66% - 4px);min-width:0;display:flex;flex-direction:column;align-items:center;gap:2px;padding:0;border:0;background:none;order:4}
+.ctl.big.vrail .vr .vd{width:100%;max-width:none;height:34px;border-radius:10px}
+.ctl.big.vrail .vr .vd svg{width:18px;height:18px}
+.ctl.big.vrail .vr .vlab{display:block;font-size:10px;line-height:1.1;font-weight:600;color:var(--text-3);text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.ctl.big.vrail .vr .vt,.ctl.big.vrail kbd,.ctl.big.vrail .vrsep{display:none}
+.ctl.big.vrail .vr-right,.ctl.big.vrail .vr-partly,.ctl.big.vrail .vr-wrong{flex:1 1 calc(33.33% - 4px);flex-direction:row;justify-content:center;gap:0;min-height:48px;border-radius:12px;position:relative}
+.ctl.big.vrail .vr-right{order:1}.ctl.big.vrail .vr-partly{order:2}.ctl.big.vrail .vr-wrong{order:3}
+.ctl.big.vrail .vr-right .vd,.ctl.big.vrail .vr-partly .vd,.ctl.big.vrail .vr-wrong .vd{height:48px;border-radius:12px;gap:6px;display:flex;align-items:center;justify-content:center}
+.ctl.big.vrail .vr-right .vlab,.ctl.big.vrail .vr-partly .vlab,.ctl.big.vrail .vr-wrong .vlab{position:absolute;left:0;right:0;top:50%;transform:translate(12px,-50%);font-size:14px;color:inherit;pointer-events:none}
+.ctl.big.vrail .vr-right .vd svg,.ctl.big.vrail .vr-partly .vd svg,.ctl.big.vrail .vr-wrong .vd svg{transform:translateX(-26px)}
+.ctl.big.vrail .vr-right{color:var(--right)}.ctl.big.vrail .vr-partly{color:var(--partly)}.ctl.big.vrail .vr-wrong{color:var(--wrong)}
+.ctl.big.vrail .vr-flip{order:4}.ctl.big.vrail .vr-wording{order:5}.ctl.big.vrail .vr-terminology{order:6}.ctl.big.vrail .vr-skipped{order:7}.ctl.big.vrail .vr-mic{order:8}.ctl.big.vrail .vr-more{order:9}
+.ctl.big.vrail .vr[aria-pressed="true"] .vlab{color:var(--text)}
+.ctl.big.vrail .vr-right[aria-pressed="true"] .vlab,.ctl.big.vrail .vr-partly[aria-pressed="true"] .vlab,.ctl.big.vrail .vr-wrong[aria-pressed="true"] .vlab{color:#fff}
+.ctl.big.vrail .vrmenu{left:0;right:0;bottom:calc(100% + 6px);top:auto;transform:none;width:auto;padding:var(--s2);border-radius:var(--r-md);background:var(--surface);box-shadow:var(--raise)}
+.ctl.big.vrail .vrmenu .note{width:100%;min-height:44px;font-size:16px}
+.teach3 .chunk.cur:has(.vrail){margin-bottom:150px}
+/* Prepare records nothing: no empty verdict strip over the screen, and Teach is one tap away */
+body.prep .ctl.big.vrail{display:none}
+body.prep .teach3 .chunk.cur:has(.vrail){margin-bottom:var(--s4)}
+body.prep .tmini > a.btn.pri{display:inline-flex}
+/* Home, Coming up: the date beside the title, not on top of it */
+.lrow.soon .dblock,.lrow.soon .lt{grid-area:auto}
+/* question boards: the open question in a size for a phone, using the full width */
+.bbody{padding:4px var(--s3) var(--s3) var(--s3)}
+.bbody > .qtext{font-size:17px;line-height:1.5}
+.bq{font-size:15px}
+.bans{font-size:15px}
+.ctl.big.vrail .vr.vr-mic .vd,.ctl.big.vrail .vr.vr-more .vd{background:var(--sunk);border:0;box-shadow:none;color:var(--text-2)}
+.ctl.big.vrail .vr.vr-more[aria-pressed="true"] .vd{background:var(--ask-wash);color:var(--ask)}
+.tfoot.three > .btn[data-tgo="-1"] .icon{display:inline-block}
+/* the page never moves sideways: hidden maths text at the end of a cut-off line stays in its row */
+html,body{overflow-x:clip}
+.bq .bt{position:relative}
+/* maths questions are set big for the tablet (1.6rem); on a phone a size you can read without the line breaking every few words */
+body[data-subject="maths"] .qtext{font-size:1.15rem;line-height:1.5}
+body[data-subject="maths"] .brow.open .bbody > .qtext{font-size:1.1rem}
+/* Home, Coming up: date on the left, title and tags on the right */
+.lrow.soon{display:grid;grid-template-columns:40px minmax(0,1fr);grid-template-areas:"d t";text-align:left}
+.lrow.soon .dblock{grid-area:d}.lrow.soon .lt{grid-area:t;align-items:flex-start}
+/* Warm-up: the question in a phone size */
+.rev-q{font-size:21px;line-height:1.4}
+/* Record: the page tabs in one row that scrolls; the time log without Parts and Start */
+.jump.seg{display:flex;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;max-width:100%}
+.jump.seg a{flex:none;white-space:nowrap}
+#tl .tbl th:nth-child(3),#tl .tbl td:nth-child(3),#tl .tbl th:nth-child(4),#tl .tbl td:nth-child(4){display:none}
