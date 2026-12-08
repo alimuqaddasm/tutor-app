@@ -19,6 +19,7 @@ The lesson app for Ali's tutoring. Static site on GitHub Pages (`main` is live a
 | `exams.js` | the Exams tab inside the teacher app |
 | `exam.html`, `exam.js`, `exam.css` | his exam and assignment pages, and his phone page |
 | `design.css` | the design system |
+| `phone.css` | the phone layout: loaded only up to 600 px wide, so the desktop and tablet never see it. Phone fixes go here, not in `app.css` |
 | `title.js` | `titleCase()` for titles, on both the teacher app and his pages |
 | `sw.js` | offline shell. Bump `SHELL` and the `?v=` numbers in `index.html`/`exam.html` when a file changes. This matters: a file with `?v=` (and anything in `vendor/`) is served from the saved copy and never asked for again under the same address |
 | `worker/` | exam server. `cd worker && npx vitest run` |

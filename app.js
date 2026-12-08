@@ -258,6 +258,9 @@ function merge(local, remote) {
   if (String(local.makeupAt || "") > String(out.makeupAt || "")) { out.makeup = local.makeup; out.makeupAt = local.makeupAt; }
   var ad = {}; (out.added || []).concat(local.added || []).forEach(function (a) { var o = ad[a.part]; if (!o || String(a.at) > String(o.at)) ad[a.part] = a; });
   out.added = Object.keys(ad).map(function (k) { return ad[k]; }).sort(function (a, b) { return String(a.at).localeCompare(String(b.at)); });
+  if (String(local.planAt || "") > String(out.planAt || "")) { out.dropped = local.dropped; out.restored = local.restored; out.planAt = local.planAt; }
+  if (String((local.carry || {}).at || "") > String((out.carry || {}).at || "")) out.carry = local.carry;
+  if (local.carriedIn && !out.carriedIn) out.carriedIn = local.carriedIn;
   ["title", "subject", "date"].forEach(function (k) { if (!out[k] && local[k]) out[k] = local[k]; });
   finalizeTime(out); return out;
 }
@@ -304,7 +307,7 @@ setInterval(function () { if (L && L.dirty) flush(); }, 25000);
 var app = $("#app");
 function route() { return (location.hash || "#/").slice(1) || "/"; }
 window.addEventListener("hashchange", function () { micFixClose(); if (L && L.dirty) flush(); render(); window.scrollTo(0, 0); });
-function nav(r) { var k = r.indexOf("/record") === 0 ? "record" : r.indexOf("/settings") === 0 ? "settings" : r.indexOf("/revise") === 0 ? "revise" : r.indexOf("/videos") === 0 ? "videos" : r.indexOf("/exams") === 0 ? "exams" : "lessons";
+function nav(r) { var k = r.indexOf("/record") === 0 ? "record" : r.indexOf("/settings") === 0 ? "settings" : r.indexOf("/revise") === 0 ? "revise" : r.indexOf("/videos") === 0 ? "videos" : r.indexOf("/exams") === 0 ? "exams" : r.indexOf("/plan") === 0 ? "plan" : "lessons";
   $$("[data-nav]").forEach(function (a) { if (a.getAttribute("data-nav") === k) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
   $("#who").textContent = CFG.token ? CFG.student + " · " + CFG.device : ""; if (typeof subjSync === "function") subjSync(); }
 function render() {
@@ -314,6 +317,7 @@ function render() {
   if (r.indexOf("/lesson/") === 0) { var rest = decodeURIComponent(r.slice(8)), mm = /\/(teach|student)$/.exec(rest); MODE = mm ? mm[1] : "teach"; PREP = !mm; return lessonView(rest.replace(/\/(teach|student)$/, "")); }
   if (r.indexOf("/new") === 0) return newView();
   if (r.indexOf("/record") === 0) return recordView();
+  if (r.indexOf("/plan") === 0) return planView();
   if (r.indexOf("/revise") === 0) return reviseView();
   if (r.indexOf("/videos") === 0) return videosView();
   if (r.indexOf("/exams") === 0) { if (window.examsView) return window.examsView(r); app.innerHTML = '<div class="empty"><h3>Loading</h3></div>'; return; }
@@ -376,11 +380,7 @@ function homeSnapSoon() { clearTimeout(homeSnapT); homeSnapT = setTimeout(functi
 function lessonsView(local) {
   var seq = ++listSeq;
   function draw(tree) {
-    var items = lessonIds(tree);
-    return Promise.all(items.slice(0, 60).map(function (it) {
-      return Promise.all([it.script ? fileJSONro(lessonBase(it.id) + "script.json") : null, it.session ? fileJSONro(lessonBase(it.id) + "session.json") : null])
-        .then(function (v) { it.s = v[0] && v[0].data; it.x = v[1] && norm(v[1].data); return it; }).catch(function () { return it; });
-    })).then(function (items) {
+    return loadItems(tree).then(function (items) {
       if (seq !== listSeq || route().indexOf("/lesson/") === 0 || route().indexOf("/record") === 0 || route().indexOf("/settings") === 0) return;
       HOMEALL = items; var sp = subjPick(); items = items.filter(function (it) { var sj = (it.s && it.s.subject) || (it.x && it.x.subject) || parseId(it.id).subject; return sp === "all" || sj === sp; });
       var html = homeHTML(items); if ($(".home")) morph(app, html); else app.innerHTML = html;   // on screen already (or its saved view): change only what differs
@@ -402,6 +402,93 @@ function card(it) {
     '<h3>' + esc(lessonTitle(s, x)) + '</h3>' + (s.summary ? '<div class="hint">' + clean(s.summary) + '</div>' : "") + '</a>';
 }
 function score(x) { var r = 0, n = 0; Object.keys(x.answers || {}).forEach(function (k) { var v = x.answers[k].v; if (!asked(v) || v === "skipped") return; n++; if (v === "right") r++; }); (x.extra || []).forEach(function (e) { if (!asked(e.v) || e.v === "skipped") return; n++; if (e.v === "right") r++; }); return { r: r, n: n }; }
+
+/* ---------------- the plan (Ali, 8 Dec: "unused scripts pile up and get mixed up") ----------------
+   Each subject's scripts are a queue. The date in a lesson's folder name is its place in the plan, not a fixed day:
+   lessons not taught yet take the next working days from today, in folder order. A missed lesson stays first and
+   everything behind it moves back one lesson. Gaps the plan left on purpose stay (a lesson is never moved earlier).
+   A lesson older than the subject's last taught lesson was skipped: it goes to "Not used", with any lesson Ali removed
+   (session.dropped). "Put back" (session.restored) brings it back into the plan at its own place in the order.
+   Leftover parts: After the lesson writes session.carry; the next lesson in the plan shows them first. */
+function finished(it) { return !!(it.x && it.x.status === "finished"); }
+function dayOfIso(ts) { return ts ? isoOf(new Date(ts)) : ""; }
+function maxIso(a, b) { return a > b ? a : b; }
+function firstWork(iso) { return isWork(iso) ? iso : nextWork(iso); }
+function taughtDay(it) { var x = it.x || {}; return dayOfIso(x.time && x.time.started) || dateOf(it); }
+function planOf(items, sj) {
+  var t = todayIso(), mine = items.filter(function (it) { return subjOf(it) === sj && (it.script || it.x); }), lastT = "", today = false;
+  mine.forEach(function (it) { if (!finished(it)) return; var d = dateOf(it); if (d > lastT) lastT = d; if (taughtDay(it) === t) today = true; });
+  var queue = [], unused = [];
+  mine.forEach(function (it) { if (finished(it)) return; var x = it.x || {}, d = dateOf(it);
+    if (x.dropped) { if (d >= addDays(t, -42)) unused.push({ it: it, why: "Removed" }); return; }
+    if (!it.script && !(x.time && x.time.log && x.time.log.length)) return;   // an empty log with no script is not a lesson to plan
+    if (MK && MK.data && d < mkStart() && !x.restored) return;   // older than the make-up record: history, not the plan
+    if (d < lastT && !x.restored) { if (d >= addDays(t, -42)) unused.push({ it: it, why: "Skipped" }); return; }
+    queue.push({ it: it }); });
+  /* a lesson he has started teaching (out of order too) is the one on now: it goes first */
+  var live = function (q) { var x = q.it.x; return x && x.status === "in-progress" ? 0 : 1; };
+  queue.sort(function (a, b) { return live(a) - live(b) || dateOf(a.it).localeCompare(dateOf(b.it)) || a.it.id.localeCompare(b.it.id); });
+  var start = firstWork(today ? addDays(t, 1) : t), prev = null;
+  queue.forEach(function (q, i) { q.slot = i === 0 ? maxIso(dueOf(q.it), start) : maxIso(dateOf(q.it), nextWork(prev)); prev = q.slot; });
+  unused.sort(function (a, b) { return dateOf(b.it).localeCompare(dateOf(a.it)); });
+  var last = mine.filter(finished).sort(function (a, b) { return dateOf(b).localeCompare(dateOf(a)); })[0] || null;
+  var hs = queue.length && queue[0].it.s;
+  return { queue: queue, unused: unused, last: last, carry: last && carryOf(last.x).length && queue.length && dateOf(queue[0].it) >= dateOf(last) && !(hs && (hs.absorbs || []).indexOf(last.id) >= 0) ? carryOf(last.x) : [] };
+}
+function carryOf(x) { return (x && x.carry && x.carry.parts) || []; }
+function planAll(items) { var o = {}; ["maths", "chem"].forEach(function (sj) { o[sj] = planOf(items, sj); }); return o; }
+function slotOf(plans, it) { var p = plans[subjOf(it)], q = p && p.queue.filter(function (q) { return q.it === it; })[0]; return q ? q.slot : ""; }
+function statusTag(it) { var s = it.s || {}, x = it.x; return x && x.status === "in-progress" ? tag("In progress", "live") : s.status === "draft" ? tag("Draft script") : it.script ? tag("Script ready") : tag("No script", "dash"); }
+/* every lesson folder with its script and session (read-only copies) */
+function loadItems(tree, n) { var items = lessonIds(tree);
+  var old = addDays(todayIso(), -28);   /* every session (the make-up count needs them all); scripts only for lessons not long finished */
+  return Promise.all((n ? items.slice(0, n) : items).map(function (it) {
+    return (it.session ? fileJSONro(lessonBase(it.id) + "session.json") : Promise.resolve(null)).then(function (r) { it.x = r && norm(r.data);
+      if (!it.script || (it.x && it.x.status === "finished" && parseId(it.id).date < old)) return it;
+      return fileJSONro(lessonBase(it.id) + "script.json").then(function (v) { it.s = v && v.data; return it; }); }).catch(function () { return it; }); })); }
+var planSeq = 0;
+function planView() { var seq = ++planSeq;
+  if (!$(".planpg")) app.innerHTML = '<div class="empty"><h3>Loading the plan</h3></div>';
+  function draw(tree) { return loadMakeup().then(function () { return loadItems(tree); }).then(function (items) { if (seq !== planSeq || route().indexOf("/plan") !== 0) return; HOMEALL = items; app.innerHTML = planHTML(items); }); }
+  (TREE && TREE.length ? draw(TREE) : Promise.resolve()).then(function () { return loadTree(true); }).then(function (tr) { if (seq === planSeq) return draw(tr); })
+    .catch(function (e) { if (!$(".planpg")) fail(e); else setSave("Offline", true); }); }
+function planCard(it, slot, opt) { var s = it.s || {}, x = it.x, sj = subjOf(it), done = finished(it), o = opt || {};
+  var tg = (done ? tag("Taught", "ok") : statusTag(it)) + topicTag(s) + lessonTags(s, x) + (!done && slot && slot !== dateOf(it) ? tag("Moved from " + esc(fmtDate(dateOf(it))), "dash") : "") + (o.carry ? tag("+" + o.carry + " from last time", "live") : "");
+  return '<div class="pcard' + (done ? " done" : "") + (o.head ? " first" : "") + '" data-subject="' + esc(sj) + '"><a class="pmain" href="#/lesson/' + encodeURIComponent(it.id) + '"><span class="tags">' + subjTag(sj) + tg + '</span><b>' + esc(lessonTitle(s, x)) + '</b>' + kindsHTML(s) + '</a>' +
+    (done ? "" : '<div class="pacts">' + (o.head ? '<a class="btn sm go" href="#/lesson/' + encodeURIComponent(it.id) + '/teach">Teach</a>' : "") + '<a class="btn sm" href="#/lesson/' + encodeURIComponent(it.id) + '">Prepare</a><button class="btn sm quiet" type="button" data-pdrop="' + esc(it.id) + '">Remove</button></div>') + '</div>'; }
+function planHTML(items) {
+  var sp = subjPick(), subs = sp === "all" ? ["maths", "chem"] : [sp], plans = planAll(items), t = todayIso(), byDay = {}, last = t, n = 0;
+  subs.forEach(function (sj) { plans[sj].queue.forEach(function (q, i) { n++; (byDay[q.slot] = byDay[q.slot] || {})[sj] = { it: q.it, slot: q.slot, head: i === 0, carry: i === 0 ? plans[sj].carry.length : 0 }; if (q.slot > last) last = q.slot; }); });
+  var wk0 = weekDays()[0];
+  items.forEach(function (it) { if (!finished(it) || subs.indexOf(subjOf(it)) < 0) return; var d = taughtDay(it); if (d >= wk0 && d <= t) { byDay[d] = byDay[d] || {}; if (!byDay[d][subjOf(it)]) byDay[d][subjOf(it)] = { it: it }; } });
+  var weeks = "", d = wk0;
+  while (d <= last) { var rows = "", mon = d;
+    for (var k = 0; k < 7; k++, d = addDays(d, 1)) { if (!isWork(d)) continue; var cell = byDay[d] || {}; if ((d < t || d > last) && !Object.keys(cell).length) continue;
+      var dd = pdate(d);
+      rows += '<div class="pday' + (d === t ? " today" : d < t ? " past" : "") + '"><span class="dblock">' + DAY[dd.getDay()] + '<b>' + dd.getDate() + '</b>' + (d === t ? '<i>Today</i>' : "") + '</span><div class="pcells c' + subs.length + '">' +
+        subs.map(function (sj) { var c = cell[sj]; return c ? planCard(c.it, c.slot, c) : '<div class="pcard none" data-subject="' + sj + '"><span class="hint">No ' + esc(SUBJ[sj].toLowerCase()) + ' lesson</span></div>'; }).join("") + '</div></div>'; }
+    if (rows) weeks += '<section class="pweek"><h2 class="sec">' + (mon === wk0 ? "This week" : "Week of " + esc(fmtDate(mon))) + '</h2>' + rows + '</section>'; }
+  var un = []; subs.forEach(function (sj) { plans[sj].unused.forEach(function (u) { un.push(u); }); }); un.sort(function (a, b) { return dateOf(b.it).localeCompare(dateOf(a.it)); });
+  var unh = un.length ? '<section class="pweek punused" id="punused"><div class="sech"><h2 class="sec">Not used</h2><span class="hint">Skipped or removed. Put one back and it goes into the plan at its place.</span></div>' + un.map(function (u) { var it = u.it, s = it.s || {}, dd = pdate(dateOf(it));
+    return '<div class="prow"><span class="dblock">' + DAY[dd.getDay()] + '<b>' + dd.getDate() + '</b></span><a class="pmain" href="#/lesson/' + encodeURIComponent(it.id) + '"><span class="tags">' + subjTag(subjOf(it)) + tag(u.why, "dash") + topicTag(s) + '</span><b>' + esc(lessonTitle(s, it.x)) + '</b></a><button class="btn sm" type="button" data-pback="' + esc(it.id) + '">Put back</button></div>'; }).join("") + '</section>' : "";
+  var heads = subs.map(function (sj) { var q = plans[sj].queue; return q.length ? tag('<span class="dot"></span>' + esc(SUBJ[sj]) + ": " + q.length + " to " + esc(fmtDate(q[q.length - 1].slot)), sj) : ""; }).join("");
+  return '<div class="wrap planpg"><header class="phead"><div class="phead-row"><div class="stack s3" style="min-width:0"><h1>Plan</h1><div class="tags">' + heads + (un.length ? '<a class="tag dash" href="#punused">' + un.length + ' not used</a>' : "") + '</div><span class="hint">Missed or not reached? Everything behind it moves back one lesson by itself.</span></div></div></header>' +
+    (n ? weeks : '<div class="empty"><h3>Nothing planned</h3><p>Ask Claude to draft the next lessons.</p></div>') + unh + '</div>'; }
+/* Remove from the plan / Put back: one small change to that lesson's session.json */
+function setPlanFlag(id, patch, msg) { var path = lessonBase(id) + "session.json";
+  return fileJSON(path).then(function (r) { var x = r ? norm(r.data) : newSession(id, null); Object.keys(patch).forEach(function (k) { x[k] = patch[k]; }); x.planAt = now();
+    var it = HOMEALL.filter(function (i) { return i.id === id; })[0]; if (it) it.x = x;
+    if (TRY) return "try";
+    return putB64(path, b64enc(JSON.stringify(x, null, 1)), CFG.student + " " + id + ": " + msg + " (" + CFG.device + ")", r ? r.sha : null).then(function () { return "saved"; }); }); }
+var parmed = null;
+document.addEventListener("click", function (e) { var b = e.target.closest && e.target.closest("[data-pdrop],[data-pback]"); if (!b) return; e.preventDefault();
+  var id = b.getAttribute("data-pdrop") || b.getAttribute("data-pback"), drop = b.hasAttribute("data-pdrop");
+  if (drop && parmed !== id) { parmed = id; b.textContent = "Tap again to remove"; b.classList.add("confirm"); setTimeout(function () { if (parmed === id) { parmed = null; if (b.isConnected) { b.textContent = "Remove"; b.classList.remove("confirm"); } } }, 4000); return; }
+  parmed = null; b.disabled = true; b.textContent = "Saving…";
+  setPlanFlag(id, drop ? { dropped: true, restored: false } : { dropped: false, restored: true }, drop ? "removed from the plan" : "put back in the plan").then(function (how) {
+    toast((how === "try" ? "Try-out: not saved. " : "") + (drop ? "Removed. The lessons behind it move up. It is under Not used." : "Back in the plan."));
+    if (route().indexOf("/plan") === 0) app.innerHTML = planHTML(HOMEALL); else lessonsView(true); },
+    function (er) { b.disabled = false; b.textContent = drop ? "Remove" : "Put back"; toast("Not saved: " + (er && er.status === 401 ? "GitHub refused the key" : navigator.onLine ? "GitHub did not answer, try again" : "you are offline")); }); });
 
 /* ---------------- home: this week, what's up next per subject, recent lessons ---------------- */
 var OFFDAYS = [2, 5]; /* Tuesday and Friday: Ali's days off */
@@ -467,9 +554,9 @@ function mkStart() { return (MK && MK.data && MK.data.start && MK.data.start.dat
 function missesOf(id) { return ((MK && MK.data && MK.data.entries) || []).filter(function (e) { return e.lesson === id && e.kind === "miss"; }); }
 /* the day a lesson is now meant for: its own date, or the working day after its last recorded miss */
 function dueOf(it) { var ms = missesOf(it.id).map(function (e) { return e.date; }).sort(); return ms.length ? nextWork(ms[ms.length - 1]) : dateOf(it); }
-function pendingAsks(items) { var t = todayIso();
-  return items.filter(function (it) { return dateOf(it) >= mkStart() && !taughtOK(it.x) && (it.script || it.x) && dueOf(it) < t; })
-    .map(function (it) { return { it: it, due: dueOf(it) }; }).sort(function (a, b) { return a.due.localeCompare(b.due); }); }
+function pendingAsks(items) { var t = todayIso(), plans = planAll(HOMEALL.length ? HOMEALL : items), out = [];   /* only the first lesson in each plan: the rest move back on their own */
+  Object.keys(plans).forEach(function (sj) { var q = plans[sj].queue[0]; if (q && items.indexOf(q.it) >= 0 && dueOf(q.it) < t && dueOf(q.it) >= mkStart()) out.push({ it: q.it, due: dueOf(q.it) }); });
+  return out.sort(function (a, b) { return a.due.localeCompare(b.due); }); }
 function makeupSum(items) { var d = MK && MK.data; if (!d || !d.start) return null; var o = { start: +d.start.owed || 0, missed: 0, short: 0, over: 0, made: 0, log: [] };
   (d.entries || []).forEach(function (e) { var m = +e.minutes || 0; o.missed += m;
     o.log.push({ date: e.date || (e.at || "").slice(0, 10), what: (e.lesson ? lessonName(e.lesson) + ": " : "") + (e.by === "ali" ? "you missed it" : e.by === "student" ? "he missed it" : "missed"), m: m }); });
@@ -513,10 +600,10 @@ document.addEventListener("click", function (e) { var t = e.target.closest && e.
   recordMiss(box, "student", t.getAttribute("data-mkadd") === "1" ? LESSON_MIN : 0); });
 function homeHTML(items) {
   var sp = subjPick(), t = todayIso(), wk = weekDays(), byDay = {};
-  items.forEach(function (it) { var d = dateOf(it), sj = subjOf(it), done = !!(it.x && it.x.status === "finished");
-    if (done) { (byDay[d] = byDay[d] || []).push({ s: sj, k: "done", tip: SUBJ[sj] + ": taught" }); return; }
-    if (d < t) (byDay[d] = byDay[d] || []).push({ s: sj, k: "miss", tip: SUBJ[sj] + ": not taught" });
-    var due = dueOf(it); if (due >= t) (byDay[due] = byDay[due] || []).push({ s: sj, k: "plan", tip: SUBJ[sj] + ": planned" + (due !== d ? " (moved from " + fmtDate(d) + ")" : "") }); });
+  var plans = planAll(HOMEALL.length ? HOMEALL : items), inSp = function (sj) { return sp === "all" || sj === sp; };
+  items.forEach(function (it) { if (finished(it)) { var d = taughtDay(it), sj = subjOf(it); (byDay[d] = byDay[d] || []).push({ s: sj, k: "done", tip: SUBJ[sj] + ": taught" }); } });
+  ((MK && MK.data && MK.data.entries) || []).forEach(function (e) { if (e.kind === "miss" && inSp(e.subject) && e.date < t) (byDay[e.date] = byDay[e.date] || []).push({ s: e.subject, k: "miss", tip: (SUBJ[e.subject] || "") + ": not taught" }); });
+  Object.keys(plans).forEach(function (sj) { if (inSp(sj)) plans[sj].queue.forEach(function (q) { (byDay[q.slot] = byDay[q.slot] || []).push({ s: sj, k: "plan", tip: SUBJ[sj] + ": " + lessonTitle(q.it.s, q.it.x) + (q.slot !== dateOf(q.it) ? " (moved from " + fmtDate(dateOf(q.it)) + ")" : "") }); }); });
   var week = '<div class="week" aria-label="This week">' + wk.map(function (d) { var dd = pdate(d), off = OFFDAYS.indexOf(dd.getDay()) >= 0;
     return '<div class="wd' + (d === t ? " today" : off ? " off" : "") + '"><span>' + DAY[dd.getDay()] + '</span><span class="n">' + dd.getDate() + '</span><span class="dots">' + (d === t ? "Today" : off ? "Off" : (byDay[d] || []).map(function (o) { return '<i class="' + esc(o.s) + ' ' + o.k + '" title="' + esc(o.tip) + '"></i>'; }).join("")) + '</span></div>'; }).join("") + '</div>';
   var mko = makeupSum(HOMEALL.length ? HOMEALL : items); mkSide(mko);
@@ -527,10 +614,10 @@ function homeHTML(items) {
   var subs = sp === "all" ? ["maths", "chem"] : [sp], shown = {};
   var tiles = subs.map(function (sj) {
     var mine = items.filter(function (it) { return subjOf(it) === sj; });
-    var up = mine.filter(function (it) { return dateOf(it) >= t ? !(it.x && it.x.status === "finished") : dateOf(it) >= mkStart() && !taughtOK(it.x); }).sort(function (a, b) { return dueOf(a).localeCompare(dueOf(b)) || dateOf(a).localeCompare(dateOf(b)); })[0];
+    var pq = plans[sj].queue[0], up = pq && pq.it, slot = pq && pq.slot, cn = plans[sj].carry.length;
     var last = mine.filter(function (it) { return it.x && it.x.status === "finished"; }).sort(function (a, b) { return dateOf(b).localeCompare(dateOf(a)); })[0];
     if (up) { shown[up.id] = 1; var s = up.s || {}, x = up.x, st = x && x.status === "in-progress" ? tag("In progress", "live") : s.status === "draft" ? tag("Draft script") : up.script ? tag("Script ready") : tag("No script", "dash");
-      var when = dateOf(up) < t ? (dueOf(up) < t ? tag("Was it taught? See above", "live") : tag("Moved to " + esc(fmtDate(dueOf(up))), "live")) : dateOf(up) > t ? tag(esc(fmtDate(dateOf(up))), "day") : "";
+      var when = (dueOf(up) < t ? tag("Was it taught? See above", "live") : slot > t ? tag(esc(fmtDate(slot)), "day") : "") + (slot !== dateOf(up) ? tag("Moved from " + esc(fmtDate(dateOf(up))), "dash") : "") + (cn ? tag("+" + cn + " from last time", "live") : "");
       var ps = partsOf(s, x), mins = ((s.phases || []).reduce(function (m, p) { return Math.max(m, +p.end || 0); }, 0)) || LESSON_MIN;
       var cur = ps.findIndex(function (p) { return p.f < 1; });
       var flow = ps.length ? '<div class="flow ' + esc(sj) + '">' + ps.filter(function (p) { var k = kindOf(p.name); return k !== "Bank" && k !== "Recycle" && k !== "If time"; }).map(function (p, i) { var k = kindOf(p.name) || p.name; if (k === "Keep it fresh") k = "Fresh";
@@ -541,7 +628,10 @@ function homeHTML(items) {
       (last ? '<div class="tags"><span class="hint">Last</span>' + tag(esc(fmtDate(dateOf(last)))) + tag(esc(lessonTitle(last.s, last.x)), "line") + '</div>' : '<p>No script yet: draft the first one.</p>') +
       '<div class="acts"><button class="btn go" type="button" data-askclaude="' + sj + '">Draft it</button><a class="btn quiet" href="#/new">Log without a script</a></div></article>';
   }).join("");
-  var rest = items.filter(function (it) { return !shown[it.id]; });
+  var rest = items.filter(function (it) { return finished(it); }).sort(function (a, b) { return dateOf(b).localeCompare(dateOf(a)); }).slice(0, 6);
+  var soon = []; subs.forEach(function (sj) { plans[sj].queue.slice(1, 4).forEach(function (q) { soon.push(q); }); }); soon.sort(function (a, b) { return a.slot.localeCompare(b.slot) || subjOf(a.it).localeCompare(subjOf(b.it)); });
+  var soonH = soon.length ? '<div class="sech"><h2 class="sec">Coming up</h2><a class="link" href="#/plan">See the whole plan</a></div><div class="rows">' + soon.map(function (q) { var it = q.it, s = it.s || {}, d = pdate(q.slot);
+    return '<a class="lrow soon" data-subject="' + esc(subjOf(it)) + '" href="#/lesson/' + encodeURIComponent(it.id) + '"><span class="dblock">' + DAY[d.getDay()] + '<b>' + d.getDate() + '</b></span><span class="lt"><b>' + esc(lessonTitle(s, it.x)) + '</b><span class="tags">' + subjTag(subjOf(it)) + statusTag(it) + (q.slot !== dateOf(it) ? tag("Moved from " + esc(fmtDate(dateOf(it))), "dash") : "") + '</span></span></a>'; }).join("") + '</div>' : "";
   var rows = rest.map(function (it) {
     var s = it.s || {}, x = it.x, sj = subjOf(it), d = pdate(dateOf(it)), sc = x ? score(x) : { n: 0 }, m = x && x.time && x.time.minutes;
     var st = x && x.status === "finished" ? "" : x && x.status === "in-progress" ? tag("In progress", "live") : s.status === "draft" ? tag("Draft script") : it.script ? tag("Script ready") : "";
@@ -556,7 +646,7 @@ function homeHTML(items) {
     '<div class="statcard"><span class="k">This week</span><div class="row base" style="gap:var(--s5)"><span><span class="big">' + Math.floor(mins / 60) + ' h ' + Math.round(mins % 60) + '</span> <span class="hint">taught</span></span><span><span class="big">' + (n ? r + "/" + n : "-") + '</span> <span class="hint">right</span></span></div>' +
     '<div class="statline"><span>Lessons logged</span><b>' + logged + '</b></div></div>';
   side += makeupCard(HOMEALL.length ? HOMEALL : items);
-  return h + askHTML(items) + '<div id="homeasg" data-keep></div><div class="home"><div><h2 class="sec" style="margin-top:0">Today</h2><div class="tiles">' + tiles + '</div>' + (rows ? '<div class="sech"><h2 class="sec">Recent lessons</h2><a class="link" href="#/record">See all in Record</a></div><div class="rows">' + rows + '</div>' : "") + '</div><div>' + side + '</div></div>';
+  return h + askHTML(items) + '<div id="homeasg" data-keep></div><div class="home"><div><h2 class="sec" style="margin-top:0">Today</h2><div class="tiles">' + tiles + '</div>' + soonH + (rows ? '<div class="sech"><h2 class="sec">Recent lessons</h2><a class="link" href="#/record">See all in Record</a></div><div class="rows">' + rows + '</div>' : "") + '</div><div>' + side + '</div></div>';
 }
 /* take-home assignments (Ali, 8 Oct: "I don't see the assignment"): a strip on the home page that leads to them in Exams */
 function fillHomeAsg() {
@@ -604,6 +694,46 @@ document.addEventListener("click", function (e) { var b = e.target.closest && e.
   var c = e.target.closest && e.target.closest("[data-nclock]"); if (c) NEWCLOCK = c.getAttribute("data-nclock") === "1"; });
 var NEWCLOCK = false, STARTCLOCK = null;
 
+/* ---------------- leftover parts (Ali, 8 Dec: "sometimes I use a script very little and the next day's has to be readjusted") ----------------
+   After the lesson marks each part Done, Carry or Drop: session.carry = {at, state: {phase id: done|carry|drop}, parts: [{from, phase, name, via}]}.
+   The first lesson after it in the plan shows the carried parts first, as "From last time: <part>", without the questions
+   he already answered. Pictures keep their own lesson's path; quiz and question ids get "cf:<from>:" so a verdict never
+   lands on a question with the same id in this script. A script Claude rewrote around them lists that lesson in
+   "absorbs" and the app adds nothing. A finished lesson keeps what it showed (session.carriedIn). */
+var CARRY = {};
+function carryParts() { return (L && CARRY[L.id]) || []; }
+function carryBuild(entry, script, sessions) {
+  var p = ((script && script.phases) || []).filter(function (q) { return q.id === entry.phase; })[0]; if (!p) return null;
+  var base = lessonBase(entry.from), pre = "cf:" + entry.from + ":";
+  var bs = JSON.parse(JSON.stringify(p.blocks || []).replace(/(^|[^\w\/.-])assets\//g, "$1" + base + "assets/"));
+  function seen(id) { return sessions.some(function (x) { var a = x && x.answers && (x.answers[id] || x.answers[pre + id]); return !!(a && asked(a.v)); }); }
+  (function walk(list) { for (var i = list.length - 1; i >= 0; i--) { var b = list[i];
+    if (b.type === "quiz") { b.items = (b.items || []).filter(function (q) { return !seen(q.id); }).map(function (q) { q = Object.assign({}, q); q.id = pre + q.id; return q; }); if (b.id) b.id = pre + b.id; if (!b.items.length) { list.splice(i, 1); continue; } }
+    else if (b.type === "question") { if (seen(b.id)) { list.splice(i, 1); continue; } b.id = pre + b.id; }
+    else if (b.type === "drill") { b.items = (b.items || []).filter(function (d) { return !seen(drillKey(d[0])); }); if (!b.items.length) { list.splice(i, 1); continue; } }
+    if (b.blocks) walk(b.blocks); } })(bs);
+  if (!bs.length) return null;
+  return { id: "cf-" + entry.from + "-" + entry.phase, name: "From last time: " + partTitle(p.name), start: null, end: null, blocks: bs, show: p.show, carried: entry, introduces: p.introduces }; }
+function carryFrom(entries) {
+  return Promise.all(entries.map(function (e) { var ids = [e.from].concat(e.via || []);
+    return Promise.all([fileJSONro(lessonBase(e.from) + "script.json")].concat(ids.map(function (i) { return fileJSONro(lessonBase(i) + "session.json"); })))
+      .then(function (v) { return carryBuild(e, v[0] && v[0].data, v.slice(1).map(function (r) { return r && r.data; })); }, function () { return null; }); }))
+    .then(function (ps) { return ps.filter(Boolean); }); }
+/* the lesson's carried parts: from the latest finished lesson of the subject, if nothing but removed lessons sit between */
+function loadCarry(id, script, x) {
+  if (x.carriedIn) return carryFrom(x.carriedIn).then(function (ps) { CARRY[id] = ps; });
+  if (x.status === "finished") { CARRY[id] = []; return Promise.resolve(); }
+  var me = parseId(id), sj = (script && script.subject) || x.subject || me.subject, d = (script && script.date) || x.date || me.date;
+  var before = lessonIds(TREE).filter(function (it) { var p = parseId(it.id); return it.id !== id && p.subject === sj && p.date && p.date <= d && (it.script || it.session); });   // newest first
+  function step(i) { if (i >= before.length || i > 12) return Promise.resolve(null); var it = before[i];
+    return (it.session ? fileJSONro(lessonBase(it.id) + "session.json") : Promise.resolve(null)).then(function (r) { var s = r && r.data;
+      if (s && s.status === "finished") return { id: it.id, x: s };
+      if (s && s.dropped) return step(i + 1);
+      return null; }); }   // a lesson still to teach comes first: the leftovers go there
+  return step(0).then(function (f) { var es = f ? carryOf(f.x) : [];
+    if (!es.length || (script && (script.absorbs || []).indexOf(f.id) >= 0)) { CARRY[id] = []; return; }
+    return carryFrom(es).then(function (ps) { CARRY[id] = ps; }); }).catch(function () { CARRY[id] = []; }); }
+
 /* ---------------- lesson view ---------------- */
 var OPENAT = null;   // {id, phase}: open a lesson on a given part (the make-up "Yes" opens After the lesson)
 function lessonView(id) {
@@ -632,7 +762,7 @@ function lessonView(id) {
       var ph = (L && L.id === id) ? L.phase : OPENAT && OPENAT.id === id ? OPENAT.phase : null; OPENAT = null;
       L = { id: id, script: script, session: session, sha: sha, dirty: dirty, marking: marking, phase: ph, filter: null, rev: 0 };
       if (dirty) flush();
-      return loadStores().then(function () { if (L && L.id === id) drawLesson(); });
+      return Promise.all([loadStores(), loadCarry(id, script, session)]).then(function () { if (L && L.id === id) drawLesson(); });
     });
   }
   if (TRY && L && L.id === id) { drawLesson(); return; }
@@ -644,7 +774,7 @@ function lessonView(id) {
 }
 function phases() {
   var s = L.script, ps = [];
-  if (s && s.phases && s.phases.length) ps = s.phases.slice();
+  if (s && s.phases && s.phases.length) ps = carryParts().concat(s.phases);
   else if (s && (s.quiz || s.questions)) {
     if ((s.quiz || []).length) ps.push({ id: "quiz", name: "Oral quiz", blocks: [{ type: "quiz", id: "quiz", items: s.quiz }] });
     if ((s.questions || []).length) ps.push({ id: "qs", name: "Questions", blocks: s.questions.map(function (q) { return Object.assign({ type: "question" }, q); }) });
@@ -672,7 +802,7 @@ function drawLesson() {
     return '<span style="flex:' + pw(p) + '"' + (k === ci ? ' class="on"' : kd === "If time" ? ' class="opt"' : "") + ' title="' + esc(p.name) + '"><i></i><em>' + esc(kd ? kd + (kd === "New" ? " · " + partTitle(p.name) : "") : p.name) + '</em></span>'; }).join("") + '</div>' : "";
   var h = '<header class="band stack lhead2"><div class="crumb"><a href="#/">Lessons</a><span aria-hidden="true">/</span><span>' + esc(SUBJ[subj] || subj) + '</span></div><div class="head"><div class="stack s3" style="min-width:0;flex:1 1 480px"><div class="tags">' + tags + '</div>' +
     '<h1 class="t-title" title="' + esc(s.title || x.title || "") + '">' + esc(lessonTitle(s, x)) + '</h1>' + focus + (!focus && s.summary ? '<span class="hint">' + esc(plain(s.summary)) + '</span>' : "") + '</div>' +
-    '<div class="stack s3" style="align-items:flex-end"><div class="seg modes" role="group" aria-label="Mode"><a href="#/lesson/' + encodeURIComponent(L.id) + '" aria-current="true">Plan</a><a href="#/lesson/' + encodeURIComponent(L.id) + '/teach">Teach</a><a href="#/lesson/' + encodeURIComponent(L.id) + '/student" target="_blank" rel="noopener">Student view <svg class="icon sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17L17 7M9 7h8v8"></path></svg></a></div>' +
+    '<div class="stack s3" style="align-items:flex-end"><div class="seg modes" role="group" aria-label="Mode"><a href="#/lesson/' + encodeURIComponent(L.id) + '" aria-current="true">Prepare</a><a href="#/lesson/' + encodeURIComponent(L.id) + '/teach">Teach</a><a href="#/lesson/' + encodeURIComponent(L.id) + '/student" target="_blank" rel="noopener">Student view <svg class="icon sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17L17 7M9 7h8v8"></path></svg></a></div>' +
     '<div class="row"><span class="clockpill' + (r.running ? " live" : "") + '"><span class="dot"></span><span id="clk" class="num">0:00</span></span><button class="btn pri" id="clkgo" type="button"></button>' + ((x.time.log || []).length && !endedLog(x.time.log) ? '<button class="btn danger" id="clkend" type="button">End lesson</button>' : "") + '<button class="btn sm quiet" type="button" data-phase="_time">Edit part times</button></div></div></div>' + flow +
     (s.focus && s.focus.length ? '<div id="focusbox" hidden>' + focusTable(s.focus) + '</div>' : "") + '</header>';
   var ICO = { _revise: '<path d="M20 12a8 8 0 1 1-2.34-5.66"></path><path d="M20 4v5h-5"></path>', _extra: '<path d="M12 5v14M5 12h14"></path>', _work: '<rect x="3" y="5" width="18" height="15" rx="2"></rect><circle cx="12" cy="12.5" r="3.5"></circle>', _time: '<circle cx="12" cy="13" r="8"></circle><path d="M12 9v4l2 2M9 2h6"></path>', _after: '<path d="M5 12l5 5L20 7"></path>' };
@@ -956,7 +1086,7 @@ function afterOpen() { afterClose(); var btn = $("#afterbtn"); if (!L) return;
   var el = document.createElement("div"); el.id = "afterpop"; el.className = "afterpop raised"; el.setAttribute("role", "dialog"); el.setAttribute("aria-label", "After the lesson");
   el.innerHTML = '<button class="btn sm quiet afterx" type="button" data-afterx aria-label="Close">\u00d7</button>' + afterView();
   document.body.appendChild(el); afterPlace(); if (btn) btn.setAttribute("aria-expanded", "true"); loadImages(el);
-  var first = $("#fb-cov", el); if (first) first.focus({ preventScroll: true }); }
+}
 function afterPlace() { var el = $("#afterpop"), btn = $("#afterbtn"); if (!el) return; var r = btn ? btn.getBoundingClientRect() : { bottom: 64, right: innerWidth - 16 }, w = Math.min(1040, innerWidth - 32), top = Math.max(8, r.bottom + 8);
   el.style.width = w + "px"; el.style.left = Math.max(16, Math.min(r.right - w, innerWidth - w - 16)) + "px"; el.style.top = top + "px"; el.style.maxHeight = (innerHeight - top - 16) + "px"; }
 function afterClose() { var el = $("#afterpop"), had = el && el.contains(document.activeElement); if (el) el.remove(); var b = $("#afterbtn"); if (b) { b.setAttribute("aria-expanded", "false"); if (had) b.focus({ preventScroll: true }); } }
@@ -964,40 +1094,86 @@ document.addEventListener("click", function (e) { if (e.target.closest && e.targ
 document.addEventListener("keydown", function (e) { if (e.key === "Escape" && $("#afterpop") && !$("#campop")) afterClose(); });
 window.addEventListener("resize", afterPlace);
 window.addEventListener("hashchange", function () { afterClose(); camClose(); });
+/* After the lesson (Ali, 8 Dec: "very outdated, does not serve the real purpose"). Four things, in order:
+   1  how much was used: Not taught / A little / Most / All (feedback.used). Not taught records the miss here and the
+      lesson stays first in the plan
+   2  the minutes, even when the clock was forgotten: from the taps, a quick pick, or typed
+   3  each part: Done, Carry (to the next lesson in the plan) or Drop (session.carry)
+   4  one note for the next script (feedback.note, also kept as feedback.change for the scripts Claude writes)
+   Book pages and homework stay as two short lines: the quiz rules read them. */
+var USED = [["none", "Not taught"], ["little", "A little"], ["most", "Most"], ["all", "All of it"]];
+var NOCARRY = { "If time": 1, Bank: 1, Recycle: 1, Homework: 1 };
+function partFrac(p) { var its = phaseItems(p).filter(function (i) { return i.kind !== "module"; }); return its.length ? its.filter(usedOrDone).length / its.length : 0; }
+/* the first guess, before Ali taps: a part he moved past is done; the parts after the furthest one he touched carry.
+   With no ticks at all: "All" and "Most" count the parts as done (Most carries the last one), "A little" carries them all */
+function partState(p) { var c = L.session.carry, st = c && c.state && c.state[p.id]; if (st) return st;
+  var used = L.session.feedback.used, real = phases().filter(function (q) { return !q.sys; }), i = real.indexOf(p), f = partFrac(p);
+  if (NOCARRY[kindOf(p.name)]) return f > 0 ? "done" : "drop";
+  if (used === "all") return "done";
+  if (p.fromStore) return f > 0 ? "done" : "drop";
+  var far = -1; real.forEach(function (q, k) { if (partFrac(q) > 0) far = k; });
+  if (far >= 0) return i < far || f >= 0.6 ? "done" : "carry";
+  var teach = real.filter(function (q) { return !NOCARRY[kindOf(q.name)] && !q.fromStore; });
+  if (used === "most") return p === teach[teach.length - 1] ? "carry" : "done";
+  return "carry"; }
+function carrySave() { var x = L.session, st = {}, parts = [];
+  phases().filter(function (p) { return !p.sys; }).forEach(function (p) { var v = partState(p); st[p.id] = v; if (v !== "carry") return;
+    if (p.carried) parts.push(Object.assign({}, p.carried, { via: (p.carried.via || []).concat([L.id]) }));
+    else if (!p.fromStore) parts.push({ from: L.id, phase: p.id, name: p.name }); });
+  x.carry = { at: now(), state: st, parts: parts }; touch(); }
 function afterView() {
-  var x = L.session, fb = x.feedback || {}, s = L.script || {}, sc = score(x);
-  var cov = [], covTxt = [];
-  phases().filter(function (p) { return !p.sys; }).forEach(function (p) { var its = phaseItems(p), mods = its.filter(function (i) { return i.kind === "module" && isDone(i.k); }).map(function (i) { return i.label; });
-    var steps = its.filter(function (i) { return (i.kind === "step" || i.kind === "text") && isDone(i.k); }).length, qs = its.filter(function (i) { return i.kind === "q"; }), used = qs.filter(usedOrDone), right = used.filter(function (i) { return x.answers[i.k].v === "right"; });
-    if (!mods.length && !steps && !used.length) return;
-    var k = kindOf(p.name) || p.name, bits = [used.length ? used.length + " of " + qs.length + " asked" : "", steps ? steps + " point" + (steps > 1 ? "s" : "") + " ticked" : "", mods.length ? mods.length + " section" + (mods.length > 1 ? "s" : "") : ""].filter(Boolean);
-    cov.push(tag(esc(k + (bits.length ? " · " + bits[0] : "")), "line"));
-    covTxt.push(p.name + ": " + [mods.join(", "), steps ? steps + " points taught" : "", used.length ? used.length + " questions, " + right.length + " right" : ""].filter(Boolean).join(" · ")); });
-  var wrong = [], stuckTxt = [], addW = function (lab, v, note) { if (!(asked(v) && v !== "right" && v !== "skipped")) return; var vt = VTAG[v] || [v, ""];
-    stuckTxt.push(lab + " (" + VHELP[v] + ")" + (note ? ": " + note : ""));
+  var x = L.session, fb = x.feedback || {}, s = L.script || {}, sc = score(x), used = fb.used || "";
+  var wrong = [], addW = function (lab, v, note) { if (!(asked(v) && v !== "right" && v !== "skipped")) return; var vt = VTAG[v] || [v, ""];
     wrong.push('<div class="stack s2 newmk ' + esc(v) + '"><div class="tags">' + tag(vt[0], vt[1]) + '</div><span style="font-size:14px"><b>' + esc(lab) + '</b>' + (note ? ": " + esc(note) : "") + '</span></div>'); };
   Object.keys(x.answers).forEach(function (k) { var a = x.answers[k]; if (!a.parts) addW(labelOf(k), a.v, a.note); });
   x.extra.forEach(function (e) { addW(e.q, e.v, e.note); });
   var st = function (b, l, c) { return '<div class="stat" style="padding:var(--s4) 20px"><b style="font-size:24px' + (c ? ";color:" + c : "") + '">' + b + '</b><span class="hint">' + l + '</span></div>'; };
-  var h = pageHead("After the lesson", "Read before the next script is drafted.", '<div class="row s2">' + st(x.time.minutes != null ? Math.round(x.time.minutes) + " min" : "-", "Taught") + st(sc.n ? sc.r + "/" + sc.n : "-", "Right") + st(wrong.length, "New mistakes", wrong.length ? "var(--wrong)" : "") + '</div>');
+  var h = pageHead("After the lesson", "", '<div class="row s2">' + st(x.time.minutes ? Math.round(x.time.minutes) + " min" : "-", "Taught") + st(sc.n ? sc.r + "/" + sc.n : "-", "Right") + st(wrong.length, "New mistakes", wrong.length ? "var(--wrong)" : "") + '</div>');
   var notes = Object.keys(x.answers).filter(function (k) { return x.answers[k].note; }).map(function (k) { var a = x.answers[k];
     return '<li data-item="' + esc(k) + '"><div class="tags"><b>' + esc(labelOf(k)) + '</b>' + (a.v && VTAG[a.v] ? tag(VTAG[a.v][0], VTAG[a.v][1]) : "") + '</div>' + noteBox(a.note) + '</li>'; })
     .concat(x.extra.filter(function (e) { return e.note; }).map(function (e) { return '<li data-item="x:' + esc(e.id) + '"><b>' + esc(e.q) + '</b>' + noteBox(e.note) + '</li>'; }));
-  function fld(id, label, key, ph, area, def, extra) { var v = fb[key] != null ? fb[key] : (def || ""); return '<div class="field"><label for="' + id + '">' + esc(label) + '</label>' + (extra || "") + (area ? '<textarea class="input" style="min-height:72px" id="' + id + '" data-fb="' + key + '" placeholder="' + esc(ph || "") + '">' + esc(v) + '</textarea>' : '<input class="input" type="text" id="' + id + '" data-fb="' + key + '" value="' + esc(v) + '" placeholder="' + esc(ph || "") + '">') + '</div>'; }
-  h += tapBanner() + '<div class="split"><form class="grow card pad-l stack s5" id="fbform">' +
-    fld("fb-cov", "What you actually covered", "covered", "e.g. Got to 3c, skipped the NaBH₄ drill", true, covTxt.join("\n"), cov.length ? '<div class="tags">' + cov.join("") + '</div>' : "") +
-    (fb.at ? "" : '<span class="hint" style="margin-top:-12px">Filled in from your ticks. Change anything.</span>') +
-    fld("fb-stuck", "Where he got stuck", "stuck", "", true, stuckTxt.join("\n")) +
-    '<div class="cols2">' + fld("fb-worked", "What worked", "worked", "", true) + fld("fb-change", "What to change next time", "change", "This shapes the next script", true) + fld("fb-hw", "Homework given", "hw", "", false, s.homeworkSummary) + fld("fb-pages", "Book pages to memorise", "pages", "e.g. CGP 172 to 173", false, s.pagesSet) + '</div>' +
-    '<div class="field"><span class="fl">How did it go?</span><div class="row s2" role="group" aria-label="How did it go, 1 rough to 5 went really well">' + [1, 2, 3, 4, 5].map(function (n) { return '<button class="rate" type="button" data-rate="' + n + '" aria-pressed="' + (fb.rating === n) + '">' + n + '</button>'; }).join("") + '<span class="hint" style="margin-left:var(--s2)">1 rough · 5 went really well</span></div></div>' +
-    '<div style="height:1px;background:var(--line)"></div><div class="stack"><span class="fl">Times</span>' + timeFields(x, false) +
+  var q = function (n, title, body) { return '<section class="aq"><div class="aqh"><span class="aqn num">' + n + '</span><h2>' + title + '</h2></div>' + body + '</section>'; };
+  var f = '<form class="grow card pad-l stack s5" id="fbform">';
+  f += q(1, "How much of the script did you use?", '<div class="seg used" role="group" aria-label="How much was used">' + USED.map(function (u) { return '<button type="button" data-used="' + u[0] + '" aria-pressed="' + (used === u[0]) + '">' + u[1] + '</button>'; }).join("") + '</div>');
+  if (used === "none") {
+    var miss = missesOf(L.id).filter(function (e) { return e.date === todayIso(); })[0];
+    f += '<div class="aq notaught stack s3">' + (miss ? '<b>Logged as not taught today (' + (miss.by === "ali" ? "your miss" : "his miss") + ').</b>' : '<b>Whose miss was it?</b><div class="row"><button class="btn" type="button" data-amiss="ali">Mine: add ' + LESSON_MIN + ' min to make-up</button><button class="btn" type="button" data-amiss="student">His: add nothing</button><button class="btn" type="button" data-amiss="student45">His: add ' + LESSON_MIN + ' min</button></div>') +
+      '<span class="hint">It stays first in the plan. Every lesson behind it moves back one.</span>' + (miss ? '<a class="btn" href="#/plan">See the plan</a>' : "") + '</div></form>';
+    return h + '<div class="split">' + f + '</div>';
+  }
+  /* 2 minutes */
+  var tt = tapTimes(), m = x.time.minutes ? Math.round(x.time.minutes) : 0, r = replay(x.time.log);
+  var tb = m ? '<div class="row"><b class="big num">' + m + ' min</b>' + (x.time.started ? '<span class="hint">' + esc(hhmm(x.time.started)) + (x.time.ended ? " to " + esc(hhmm(x.time.ended)) : "") + '</span>' : "") + (r.running ? tag("Clock still running", "live") : "") + '</div>'
+    : '<p class="hint" style="margin:0">' + (x.time.log.length ? "The clock has no minutes." : "The clock was not used.") + ' Pick how long it was.</p>';
+  tb += (tt ? '<button class="btn pri" type="button" data-usetaps>From your taps: ' + esc(hhmm(tt.first)) + ' to ' + esc(hhmm(tt.last)) + ' (' + tt.m + ' min)</button>' : "") +
+    '<div class="row s2 qmins" role="group" aria-label="Minutes">' + [20, 30, 45, 60].map(function (n) { return '<button class="btn sm" type="button" data-qmin="' + n + '" aria-pressed="' + (m === n) + '">' + n + ' min</button>'; }).join("") + '</div>' +
+    '<details class="fold"><summary>Type the times</summary>' + timeFields(x, false) + '</details>' +
     '<label class="check"><input type="checkbox" id="fb-makeup"' + (x.makeup ? " checked" : "") + '>Make-up lesson <span class="hint">All its minutes come off make-up owed</span></label>' +
-    (shortBy(x) ? '<span class="hint">' + shortMin(x) + ' min short of ' + LESSON_MIN + ': ' + (shortBy(x) === "ali" ? "you cut it short, so " + shortMin(x) + " min went on make-up owed." : "he cut it short, so nothing was added.") + ' <button class="linkbtn" type="button" data-shortredo>Change</button></span>' : "") + '</div>' +
-    '<div class="row"><button class="btn pri" type="submit">' + (x.status === "finished" ? "Save changes" : "Finish and save the lesson") + '</button><button class="btn quiet" type="button" data-phase="_time">Edit part times</button>' + (x.status === "finished" ? '<button class="btn" type="button" id="reopen">Reopen the lesson</button>' : "") + (fb.at ? tag("Saved " + esc(hhmm(fb.at)), "ok") : "") + '</div></form>' +
-    '<aside class="side-col stack"><div class="card pad stack"><div class="row"><span class="lab">New mistakes</span>' + tag(wrong.length, wrong.length ? "bad push" : "push") + '</div>' + (wrong.length ? wrong.slice(0, 6).join("") + (wrong.length > 6 ? '<a class="link" href="#/record">See all (' + wrong.length + ')</a>' : "") : '<span class="hint">None. Every answer was right or not asked.</span>') + '</div>' +
+    (shortBy(x) ? '<span class="hint">' + shortMin(x) + ' min short of ' + LESSON_MIN + ': ' + (shortBy(x) === "ali" ? "you cut it short, so " + shortMin(x) + " min went on make-up owed." : "he cut it short, so nothing was added.") + ' <button class="linkbtn" type="button" data-shortredo>Change</button></span>' : "");
+  f += q(2, "How long was it?", '<div class="stack s3">' + tb + '</div>');
+  /* 3 parts */
+  var real = phases().filter(function (p) { return !p.sys; });
+  f += q(3, "The parts", '<p class="hint" style="margin:0">Done, or carry it to the next ' + esc((SUBJ[s.subject || x.subject] || "").toLowerCase()) + ' lesson, or drop it. Carried parts open that lesson.</p><div class="aparts">' + real.map(function (p) { var v = partState(p), fr = partFrac(p), kd = kindOf(p.name);
+    return '<div class="apart" data-st="' + v + '"><div class="stack s2" style="min-width:0"><div class="tags">' + (kd ? tag(esc(kd), kd === "If time" ? "dash" : "line") : "") + (fr ? tag(Math.round(fr * 100) + "% ticked") : "") + '</div><b>' + esc(partTitle(p.name)) + '</b></div>' +
+      '<div class="seg pst" role="group" aria-label="' + esc(partTitle(p.name)) + '">' + [["done", "Done"], ["carry", "Carry"], ["drop", "Drop"]].filter(function (o) { return !(o[0] === "carry" && p.fromStore); }).map(function (o) { return '<button type="button" data-pst="' + esc(p.id) + '" data-pv="' + o[0] + '" aria-pressed="' + (v === o[0]) + '">' + o[1] + '</button>'; }).join("") + '</div></div>'; }).join("") + '</div>');
+  /* 4 note */
+  f += q(4, "Anything for the next script?", '<textarea class="input" style="min-height:96px" id="fb-note" data-fb="note" placeholder="e.g. He was tired, keep the quiz short. Struggled with the quotient rule.">' + esc(fb.note != null ? fb.note : (fb.change || "")) + '</textarea>' +
+    '<div class="cols2">' + fbLine("fb-pages", "Book pages to memorise", "pages", "e.g. CGP 172 to 173", fb.pages != null ? fb.pages : s.pagesSet) + fbLine("fb-hw", "Homework given", "hw", "None", fb.hw != null ? fb.hw : s.homeworkSummary) + '</div>');
+  f += '<div class="row"><button class="btn pri" type="submit">' + (x.status === "finished" ? "Save changes" : "Finish and save") + '</button>' + (x.status === "finished" ? '<button class="btn" type="button" id="reopen">Reopen the lesson</button>' : "") + (fb.at ? tag("Saved " + esc(hhmm(fb.at)), "ok") : "") + '</div></form>';
+  h += '<div class="split">' + f + '<aside class="side-col stack"><div class="card pad stack"><div class="row"><span class="lab">New mistakes</span>' + tag(wrong.length, wrong.length ? "bad push" : "push") + '</div>' + (wrong.length ? wrong.slice(0, 6).join("") + (wrong.length > 6 ? '<a class="link" href="#/record">See all (' + wrong.length + ')</a>' : "") : '<span class="hint">None. Every answer was right or not asked.</span>') + '</div>' +
     (notes.length ? '<div class="card pad stack s3" id="lessonnotes"><div class="row"><span class="lab">Your notes from the lesson</span>' + tag(notes.length, "push") + '</div><ul class="list-plain notes-list">' + notes.join("") + '</ul><span class="hint">Tap a note to correct it. It saves as you type.</span></div>' : "") + '</aside></div>';
   return h;
 }
+function fbLine(id, label, key, ph, v) { return '<div class="field"><label for="' + id + '">' + esc(label) + '</label><input class="input" type="text" id="' + id + '" data-fb="' + key + '" value="' + esc(v || "") + '" placeholder="' + esc(ph) + '"></div>'; }
+function afterRedraw() { var pop = $("#afterpop"); if (pop) { var y = pop.scrollTop; pop.innerHTML = '<button class="btn sm quiet afterx" type="button" data-afterx aria-label="Close">×</button>' + afterView(); pop.scrollTop = y; } else { var y2 = window.scrollY; drawLesson(); window.scrollTo(0, y2); } }
+document.addEventListener("click", function (e) { var b = e.target.closest && e.target.closest("[data-used],[data-pst],[data-qmin],[data-amiss]"); if (!b || !L) return; var x = L.session;
+  if (b.hasAttribute("data-used")) { x.feedback.used = b.getAttribute("data-used"); x.feedback.at = now(); x.carry = null; touch(); if (x.feedback.used !== "none") carrySave(); afterRedraw(); return; }
+  if (b.hasAttribute("data-pst")) { var c = x.carry || { state: {} }; c.state = c.state || {}; phases().filter(function (p) { return !p.sys; }).forEach(function (p) { if (!c.state[p.id]) c.state[p.id] = partState(p); }); c.state[b.getAttribute("data-pst")] = b.getAttribute("data-pv"); x.carry = c; carrySave(); afterRedraw(); return; }
+  if (b.hasAttribute("data-qmin")) { var ed = x.time.edit = x.time.edit || {}; ed.minutes = +b.getAttribute("data-qmin"); timeEdited(); afterRedraw(); return; }
+  if (b.hasAttribute("data-amiss")) { var by = b.getAttribute("data-amiss"), mins = by === "student" ? 0 : LESSON_MIN; by = by === "ali" ? "ali" : "student";
+    var due = todayIso(), en = { id: "miss-" + L.id + "-" + due, at: now(), date: due, lesson: L.id, subject: L.session.subject || parseId(L.id).subject, kind: "miss", by: by, minutes: mins, d: CFG.device };
+    b.disabled = true; (MK ? Promise.resolve() : loadMakeup()).then(function () { return saveMakeup(en); }).then(function (how) { toast((how === "try" ? "Try-out: not saved. " : "") + (mins ? mins + " min added to make-up. " : "") + "It stays first in the plan."); afterRedraw(); },
+      function () { b.disabled = false; toast("Not saved: GitHub did not answer, try again"); }); return; } });
 
 /* ---------------- clock ---------------- */
 function fmt(s) { var m = Math.floor(s / 60), x = s % 60; return m + ":" + (x < 10 ? "0" : "") + x; }
@@ -1106,6 +1282,12 @@ document.addEventListener("submit", function (ev) {
   if (f.id === "exform") { var q = $("#ex-q").value.trim(); if (!q) return; var sel = $("[data-exv][aria-pressed='true']");
     x.extra.push({ id: "x" + Date.now().toString(36), q: q, v: sel ? sel.getAttribute("data-exv") : null, note: $("#ex-note").value.trim(), at: now(), d: CFG.device }); touch(); drawLesson(); toast("Added"); return; }
   if (f.id === "fbform") { $$("[data-fb]", f).forEach(function (i) { x.feedback[i.getAttribute("data-fb")] = i.value; }); x.feedback.at = now();
+    if (!x.feedback.used) { toast("First: how much of the script did you use?"); var us = $(".seg.used", f); if (us) us.scrollIntoView({ block: "center" }); return; }
+    if (!(+x.time.minutes > 0) && !replay(x.time.log).running) { toast("How long was it? Pick the minutes."); var qm = $(".qmins", f); if (qm) qm.scrollIntoView({ block: "center" }); return; }
+    if (!x.carry) carrySave();
+    var reals = phases().filter(function (p) { return !p.sys; });
+    x.feedback.covered = reals.filter(function (p) { return partState(p) === "done"; }).map(function (p) { return p.name; }).join("\n") + (reals.some(function (p) { return partState(p) === "carry"; }) ? "\nCarried to the next lesson: " + reals.filter(function (p) { return partState(p) === "carry"; }).map(function (p) { return partTitle(p.name); }).join(", ") : "");
+    x.feedback.change = x.feedback.note || ""; if (carryParts().length) x.carriedIn = carryParts().map(function (p) { return p.carried; });
     var fm = $("#fb-min", f); if (fm && +fm.value > 0) { x.time.edit = x.time.edit || {}; x.time.edit.minutes = +fm.value; finalizeTime(x); }
     if (replay(x.time.log).running) logEvent("end");
     if (shortBy(x) === undefined) { shortAsk(f, x); return; }
@@ -1913,7 +2095,7 @@ function drawTeach() {
       '<div class="tmenu" hidden>' + (PREP ? '<a class="btn sm pri" href="#/lesson/' + encodeURIComponent(L.id) + '/teach">Teach this lesson</a>' : "") + '<button class="btn sm" type="button" data-store>Add from the Store</button>' + (PREP ? "" : '<button class="btn sm" type="button" data-cvp>Canvas</button>') + '<button class="btn sm" type="button" data-warmup>Warm-up<span class="badge" id="wudue" hidden></span></button><button class="btn sm" type="button" data-suggest>Suggest a change</button><button class="btn sm trytoggle" type="button" data-trytoggle>' + (TRY ? "Leave try-out" : "Try-out") + '</button>' + LPAGES.map(function (q) { return '<button class="btn sm" type="button" data-phase="' + q[0] + '" data-real="">' + q[1] + '</button>'; }).join("") + '</div></span>' +
       (PREP ? "" : '<button class="btn sm" type="button" data-cvp aria-expanded="' + CV.open + '">Canvas</button>') + '<a class="btn sm" href="#/lesson/' + encodeURIComponent(L.id) + '/student" target="_blank" rel="noopener">Student view <svg class="icon sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17L17 7M9 7h8v8"></path></svg></a>' +
       '<span class="tag num"><span class="olab">Step </span>' + (TCH.pos + 1) + ' of ' + TCH.seq.length + '</span>' +
-      (PREP ? tag("Prepare", "line") + '<a class="btn sm pri" href="#/lesson/' + encodeURIComponent(L.id) + '/teach">Teach</a></div></div>' : (lv ? "" : previewing() ? '<button type="button" class="preview" data-pvhelp title="Nothing is recorded until you press Start lesson, verdicts included. You can still tick a step by hand.">Preview</button>'
+      (PREP ? tag("Prepare", "line") + '<button class="btn sm" type="button" data-tgo="after" title="Used it from here? Log how much, the minutes and what carries over.">After<span class="olab"> the lesson</span></button><a class="btn sm pri" href="#/lesson/' + encodeURIComponent(L.id) + '/teach">Teach</a></div></div>' : (lv ? "" : previewing() ? '<button type="button" class="preview" data-pvhelp title="Nothing is recorded until you press Start lesson, verdicts included. You can still tick a step by hand.">Preview</button>'
         : '<button type="button" class="preview stopped" data-pvhelp title="The clock is stopped. Taught, Skip and verdicts still count.">Clock stopped</button>') +
       '<span class="clockpill' + (lv ? " live" : "") + '"><span class="dot"></span><span class="t" id="clk">0:00</span></span><button class="btn sm' + (lv ? "" : " pri") + (clockNag(lv) ? " nag" : "") + '" id="clkgo" type="button"></button>' + ((L.session.time.log || []).length && !endedLog(L.session.time.log) ? '<button class="btn sm danger" id="clkend" type="button" title="Stops the clock for good. Notes and times go under After the lesson.">End<span class="olab"> lesson</span></button>' : endedLog(L.session.time.log || []) ? '<button class="btn sm' + (L.session.feedback && L.session.feedback.at ? "" : " pri") + '" id="afterbtn" type="button" aria-expanded="' + !!$("#afterpop") + '">After<span class="olab"> the lesson</span></button>' : "") + '</div></div>') +
     (reals.length > 1 ? '<div class="flow ' + esc(subj) + ' tflow" aria-hidden="true">' + reals.map(function (p) { var on = p === c.p, past = c.p && reals.indexOf(p) < reals.indexOf(c.p);
@@ -2148,7 +2330,7 @@ function tskip(what) { var c = TCH.seq[TCH.pos], i = TCH.pos + 1;
   else { while (i < TCH.seq.length && TCH.seq[i].t !== "phase" && TCH.seq[i].t !== "end") i++; }
   tmove(Math.min(i, TCH.seq.length - 1) - TCH.pos, "jump"); }
 document.addEventListener("click", function (e) { if (MODE !== "teach" || !L) return; var t = e.target.closest && e.target.closest("button"); if (!t) return;
-  if (t.hasAttribute("data-tgo")) { var g = t.getAttribute("data-tgo"); if (e.detail > 1 && g !== "-1") return; if (g === "after") { MODE = "plan"; L.phase = "_after"; location.hash = "#/lesson/" + encodeURIComponent(L.id); return; }
+  if (t.hasAttribute("data-tgo")) { var g = t.getAttribute("data-tgo"); if (e.detail > 1 && g !== "-1") return; if (g === "after") { MODE = "plan"; L.phase = "_after"; var to = "#/lesson/" + encodeURIComponent(L.id); if (location.hash === to) { drawLesson(); window.scrollTo(0, 0); } else location.hash = to; return; }
     if (g === "skip") return tmove(1, "skip"); if (g === "next") return tmove(1, "next"); return tmove(+g, +g > 0 ? "taught" : "jump"); }
   if (t.hasAttribute("data-tskip")) { tskip(t.getAttribute("data-tskip")); return; }
   if (t.hasAttribute("data-tiskip")) { iskipIt(); return; }
@@ -2354,7 +2536,7 @@ function tapTimes() { var x = L.session, tp = tapRun(taps()); if (!tp.first || !
 function tapBanner() { var tt = tapTimes(); if (!tt) return "";
   return '<div class="clocknag tapfix" role="status"><span class="dot" aria-hidden="true"></span><span><b>Your taps show ' + esc(hhmm(tt.first)) + ' to ' + esc(hhmm(tt.last)) + ' (' + tt.m + ' min).</b> The clock says ' + Math.round(L.session.time.minutes || 0) + ' min.</span><button class="btn sm pri" type="button" data-usetaps>Use ' + esc(hhmm(tt.first)) + ' to ' + esc(hhmm(tt.last)) + '</button></div>'; }
 document.addEventListener("click", function (e) { if (!(e.target.closest && e.target.closest("[data-usetaps]")) || !L) return; var tt = tapTimes(); if (!tt) return;
-  var ed = L.session.time.edit = L.session.time.edit || {}; ed.started = tt.first; ed.ended = tt.last; ed.minutes = null; timeEdited(); drawLesson(); toast("Times set from your taps. Change them below if needed."); });
+  var ed = L.session.time.edit = L.session.time.edit || {}; ed.started = tt.first; ed.ended = tt.last; ed.minutes = null; timeEdited(); if ($("#afterpop") || L.phase === "_after") afterRedraw(); else drawLesson(); toast("Times set from your taps. Change them below if needed."); });
 document.addEventListener("change", function (e) { if (e.target.id !== "s-chime") return; ls("tutor.chime", e.target.checked ? null : "off"); toast("Saved on this device"); if (e.target.checked) chime(); });
 
 /* ---------------- student view: the questions only, for his screen (opens in its own tab) ----------------

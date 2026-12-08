@@ -86,7 +86,12 @@ In Teach the verdicts are round buttons down the right edge (`.vrail`; in the ap
 | Lesson | one subject on one day | session |
 | Part | a timed block of a lesson | phase (in the UI) |
 | Step | one thing to say, ask or show | chunk (in the UI) |
-| Plan · Teach · Student view | the three ways to open a lesson | Student (alone) |
+| Prepare · Teach · Student view | the three ways to open a lesson | Student (alone), Plan (that is the page of lessons ahead) |
+| Plan | every lesson still to teach, day by day, per subject; a miss moves the rest back one lesson | schedule, queue |
+| Remove · Put back · Not used | take a lesson out of the plan · bring it back · lessons skipped or removed | delete, archive |
+| Done · Carry · Drop | what happens to each part after the lesson | |
+| From last time | a carried part, shown first in the next lesson | leftover, backlog |
+| After the lesson | how much was used, the minutes, the parts, one note | feedback, log |
 | Show him | puts one question full screen for him | |
 | Canvas | Student view as a page he sees and you write on; Teach adds questions to it | board (that is a click-by-click board) |
 | Page | one canvas page; New page starts another | slide |
