@@ -174,8 +174,8 @@ body.prep .tmini > a.btn.pri{display:inline-flex}
 html,body{overflow-x:clip}
 .bq .bt{position:relative}
 /* maths questions are set big for the tablet (1.6rem); on a phone a size you can read without the line breaking every few words */
-body[data-subject="maths"] .qtext{font-size:1.15rem;line-height:1.5}
-body[data-subject="maths"] .brow.open .bbody > .qtext{font-size:1.1rem}
+body:is([data-subject="maths"],[data-subject="mech"],[data-subject="stats"]) .qtext{font-size:1.15rem;line-height:1.5}
+body:is([data-subject="maths"],[data-subject="mech"],[data-subject="stats"]) .brow.open .bbody > .qtext{font-size:1.1rem}
 /* Home, Coming up: date on the left, title and tags on the right */
 .lrow.soon{display:grid;grid-template-columns:40px minmax(0,1fr);grid-template-areas:"d t";text-align:left}
 .lrow.soon .dblock{grid-area:d}.lrow.soon .lt{grid-area:t;align-items:flex-start}

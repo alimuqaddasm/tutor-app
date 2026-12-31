@@ -19,8 +19,10 @@ A light, quiet desk: white cards on a soft grey ground, one sans font, colour on
 | `--line` `--line-strong` | borders, input outlines |
 | `--text` `--text-2` `--text-3` | main text, secondary, hints |
 | `--slate` | the main button on a page, and Day tags |
-| `--chem` / `--chem-wash` | chemistry only |
-| `--maths` / `--maths-wash` | maths only |
+| `--chem` / `--chem-wash` | chemistry only (purple) |
+| `--maths` / `--maths-wash` | Pure maths only (green) |
+| `--mech` / `--mech-wash` | mechanics only (blue; Ali, 31 Dec) |
+| `--stats` / `--stats-wash` | statistics only (magenta; Ali, 31 Dec) |
 | `--live` / `--live-wash` | the running clock, make-up owed, due counts, "on it now" |
 | `--right` `--partly` `--wording` `--term` `--wrong` `--none` | verdicts only |
 | `--ask` | the "Ask" and "Question" tags |
@@ -56,7 +58,7 @@ If a fact repeats from item to item (subject, day, date, topic, source, status, 
 
 | Tag | Class | Example |
 |---|---|---|
-| Subject | `.tag.chem` / `.tag.maths` with `.dot` | Chemistry, Maths |
+| Subject | `.tag.chem` / `.tag.maths` / `.tag.mech` / `.tag.stats` with `.dot` | Chemistry, Maths, Mechanics, Statistics: the ones in the student's `subjects` in `config/app.json` |
 | Day | `.tag.day` | Day 1 |
 | Topic | `.tag.topic` with the code in `<b>` | **3.3.8** Aldehydes and ketones, **Y2 · 6** Trig functions |
 | Source | `.ref` with one `<span>` per part, question last as `.qn` | Edexcel · Paper 2 · June 2018 · **Q1** |

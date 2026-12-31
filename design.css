@@ -14,6 +14,8 @@
   /* subjects */
   --chem:#5A45D1; --chem-ink:#4434A8; --chem-wash:#F0EEFC;
   --maths:#0B7A6E; --maths-ink:#075C53; --maths-wash:#E3F3F0; --maths-soft:#B9E2DB;
+  --mech:#1D5FD1; --mech-ink:#17489E; --mech-wash:#E8F0FE; --mech-soft:#BCD2F8;
+  --stats:#B4359A; --stats-ink:#86246F; --stats-wash:#FBEAF7; --stats-soft:#EFC2E3;
   /* live, owed, due */
   --live:#B26200; --live-ink:#8A4C00; --live-wash:#FFF3E0; --live-soft:#FFF8EC; --live-line:#F5DDB3;
   /* verdicts: always this order. Right, Partly, Wording, Terminology, Wrong, No answer */
@@ -42,6 +44,8 @@
   --accent:var(--chem); --accent-ink:var(--chem-ink); --accent-wash:var(--chem-wash);
 }
 [data-subject="maths"]{--accent:var(--maths);--accent-ink:var(--maths-ink);--accent-wash:var(--maths-wash)}
+[data-subject="mech"]{--accent:var(--mech);--accent-ink:var(--mech-ink);--accent-wash:var(--mech-wash)}
+[data-subject="stats"]{--accent:var(--stats);--accent-ink:var(--stats-ink);--accent-wash:var(--stats-wash)}
 [data-subject="chem"]{--accent:var(--chem);--accent-ink:var(--chem-ink);--accent-wash:var(--chem-wash)}
 :root[data-font="hanken"]{--font:"Hanken Grotesk","Segoe UI",system-ui,sans-serif}
 :root[data-font="atkinson"]{--font:"Atkinson Hyperlegible Next","Segoe UI",system-ui,sans-serif}
@@ -137,8 +141,12 @@ details.fold > :not(summary){padding:0 var(--s4) var(--s4)}
 .btn.pri{background:var(--slate);border-color:var(--slate);color:var(--on-slate)}
 .btn.chem{background:var(--chem);border-color:var(--chem);color:#fff}
 .btn.maths{background:var(--maths);border-color:var(--maths);color:#fff}
+.btn.mech{background:var(--mech);border-color:var(--mech);color:#fff}
+.btn.stats{background:var(--stats);border-color:var(--stats);color:#fff}
 .btn.chem-soft{background:var(--chem-wash);border-color:var(--chem-wash);color:var(--chem-ink)}
 .btn.maths-soft{background:var(--maths-wash);border-color:var(--maths-wash);color:var(--maths-ink)}
+.btn.mech-soft{background:var(--mech-wash);border-color:var(--mech-wash);color:var(--mech-ink)}
+.btn.stats-soft{background:var(--stats-wash);border-color:var(--stats-wash);color:var(--stats-ink)}
 .btn.quiet{background:transparent;border-color:transparent;color:var(--text-2)}
 .btn.dash{border-style:dashed;color:var(--text-2)}
 .btn.danger{color:var(--wrong);border-color:var(--wrong-line)}
@@ -157,6 +165,8 @@ kbd{font:inherit;font-size:12px;padding:1px 6px;border-radius:6px;border:1px sol
 .tag .dot{width:8px;height:8px}
 .tag.chem{background:var(--chem-wash);color:var(--chem-ink)}.tag.chem .dot{background:var(--chem)}
 .tag.maths{background:var(--maths-wash);color:var(--maths-ink)}.tag.maths .dot{background:var(--maths)}
+.tag.mech{background:var(--mech-wash);color:var(--mech-ink)}.tag.mech .dot{background:var(--mech)}
+.tag.stats{background:var(--stats-wash);color:var(--stats-ink)}.tag.stats .dot{background:var(--stats)}
 .tag.live{background:var(--live-wash);color:var(--live-ink)}
 .tag.ok{background:var(--right-wash);color:var(--right)}
 .tag.bad{background:var(--wrong-wash);color:var(--wrong)}
@@ -178,16 +188,22 @@ kbd{font:inherit;font-size:12px;padding:1px 6px;border-radius:6px;border:1px sol
 .ref > .qn{color:var(--text);font-weight:700}
 .dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
 .dot.chem{background:var(--chem)}.dot.maths{background:var(--maths)}.dot.live{background:var(--live)}.dot.ok{background:var(--right)}.dot.off{background:var(--line-strong)}
+.dot.mech{background:var(--mech)}
+.dot.stats{background:var(--stats)}
 .count{font-size:var(--fs-xs);font-weight:600;padding:2px 8px;border-radius:var(--r-sm);background:var(--live-wash);color:var(--live-ink)}
 .status{display:inline-flex;align-items:center;gap:var(--s2);font-size:var(--fs-sm)}
 .status.ok{color:var(--right)}.status.live{color:var(--live-ink);font-weight:600}.status.off{color:var(--text-3)}
 
 /* lesson flow: the parts of a lesson as kind chips, sized by minutes */
 .flow{display:flex;gap:4px;width:100%}
-.flow > span{display:flex;flex-direction:column;gap:6px;min-width:52px}
+/* the strip always fits its card: parts share the width by minutes, and a part too narrow for its name shows only its bar */
+.flow > span{display:flex;flex-direction:column;gap:6px;min-width:0;container-type:inline-size}
+@container (max-width:40px){.flow em{visibility:hidden}}
 .flow i{display:block;height:6px;border-radius:3px;background:var(--line)}
 .flow em{font-style:normal;font-size:12px;font-weight:600;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .flow.maths i{background:var(--maths-soft)}.flow.maths .on i{background:var(--maths)}.flow.maths .on em{color:var(--maths-ink)}
+.flow.mech i{background:var(--mech-soft)}.flow.mech .on i{background:var(--mech)}.flow.mech .on em{color:var(--mech-ink)}
+.flow.stats i{background:var(--stats-soft)}.flow.stats .on i{background:var(--stats)}.flow.stats .on em{color:var(--stats-ink)}
 .flow.chem i{background:#D6CEF6}.flow.chem .on i{background:var(--chem)}.flow.chem .on em{color:var(--chem-ink)}
 .flow .opt i{background:var(--line)}
 .kinds{display:flex;flex-wrap:wrap;gap:4px;align-items:center;font-size:var(--fs-xs);font-weight:600;color:var(--text-3)}
@@ -235,10 +251,14 @@ textarea.input{min-height:96px;padding:var(--s3) var(--s4);line-height:1.5;resiz
 .bar{height:6px;border-radius:3px;background:var(--line);overflow:hidden}
 .bar > i{display:block;height:100%;border-radius:3px;background:var(--slate)}
 .bar.maths > i{background:var(--maths)}.bar.chem > i{background:var(--chem)}.bar.live > i{background:var(--live)}
+.bar.mech > i{background:var(--mech)}
+.bar.stats > i{background:var(--stats)}
 .date{display:flex;flex-direction:column;align-items:center;line-height:1.15}
 .date small{font-size:12px;font-weight:600}
 .date b{font-size:22px;font-weight:700}
 .date.chem{color:var(--chem)}.date.maths{color:var(--maths)}
+.date.mech{color:var(--mech)}
+.date.stats{color:var(--stats)}
 table.tbl{width:100%;border-collapse:collapse;font-size:15px}
 .tbl th{text-align:left;font-size:var(--fs-xs);font-weight:600;color:var(--text-3);padding:var(--s3) var(--s4);border-bottom:1px solid var(--line);background:var(--hover)}
 .tbl td{padding:var(--s3) var(--s4);border-bottom:1px solid var(--line-soft);vertical-align:top}

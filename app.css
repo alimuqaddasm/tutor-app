@@ -90,6 +90,8 @@ body.teaching .iconrail,body.student .iconrail{display:none}
 /* old "pill" markup draws as a tag */
 .pill{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:var(--r-sm);font-size:var(--fs-xs);font-weight:600;line-height:1;white-space:nowrap;background:var(--sunk);color:var(--text-2)}
 .pill.chem{background:var(--chem-wash);color:var(--chem-ink)}.pill.maths{background:var(--maths-wash);color:var(--maths-ink)}
+.pill.mech{background:var(--mech-wash);color:var(--mech-ink)}
+.pill.stats{background:var(--stats-wash);color:var(--stats-ink)}
 .pill.ok{background:var(--right-wash);color:var(--right)}.pill.bad{background:var(--wrong-wash);color:var(--wrong)}.pill.warn{background:var(--live-wash);color:var(--live-ink)}
 /* buttons: old names map to the system's (primary = slate, accent = subject colour) */
 .btn.primary{background:var(--slate);border-color:var(--slate);color:var(--on-slate)}
@@ -133,7 +135,7 @@ table.t tr[data-href]:hover td{background:var(--hover)}
 .mkchk input{width:20px;height:20px;accent-color:var(--slate)}
 .laysw{display:inline-flex;gap:6px;flex-wrap:wrap}
 /* numbers */
-.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:var(--s4)}
+.statgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:var(--s4)}
 .stat{padding:var(--s5)}
 .stat .v2{font-size:var(--fs-2xl);font-weight:700;line-height:1.15;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 .stat .l{margin-top:var(--s1);font-size:var(--fs-sm);color:var(--text-3)}
@@ -200,8 +202,12 @@ table.t tr[data-href]:hover td{background:var(--hover)}
 .wd .dots{display:flex;gap:3px;min-height:14px;align-items:center;font-size:12px}
 .wd .dots i{width:8px;height:8px;border-radius:50%;background:var(--text-3)}
 .wd .dots i.chem{background:var(--chem)}.wd .dots i.maths{background:var(--maths)}
+.wd .dots i.mech{background:var(--mech)}
+.wd .dots i.stats{background:var(--stats)}
 .wd .dots i.miss,.wd .dots i.plan{background:transparent;border:2px solid var(--text-3);box-sizing:border-box}
 .wd .dots i.miss.chem,.wd .dots i.plan.chem{border-color:var(--chem)}.wd .dots i.miss.maths,.wd .dots i.plan.maths{border-color:var(--maths)}
+.wd .dots i.miss.mech,.wd .dots i.plan.mech{border-color:var(--mech)}
+.wd .dots i.miss.stats,.wd .dots i.plan.stats{border-color:var(--stats)}
 .wd .dots i.miss{opacity:.45}
 .wd.off{color:var(--text-4)}.wd.off .n{color:var(--text-4)}
 .wd.today{background:var(--slate);color:var(--on-slate)}.wd.today .n{color:var(--on-slate)}
@@ -1138,11 +1144,11 @@ html.xt-noscroll,html.xt-noscroll body{overflow:hidden}
 
 /* ================= 12 question fonts: the exam board's own ================= */
 /* Edexcel maths papers are set in Times, AQA chemistry papers in Arial (Tinos and Arimo are their twins) */
-body[data-subject="maths"] :is(.qtext,.stu-q,.ans .prose,.thints .prose,.bans,.bq .bt,.ansfront .prose,.ansback .prose,.ex-qtext,.tw){font-family:var(--font-edexcel)}
+body:is([data-subject="maths"],[data-subject="mech"],[data-subject="stats"]) :is(.qtext,.stu-q,.ans .prose,.thints .prose,.bans,.bq .bt,.ansfront .prose,.ansback .prose,.ex-qtext,.tw){font-family:var(--font-edexcel)}
 body[data-subject="chem"] :is(.qtext,.stu-q,.ans .prose,.bans,.bq .bt,.ansfront .prose,.ansback .prose,.ex-qtext){font-family:var(--font-aqa)}
-body[data-subject="maths"] .qtext{font-size:1.6rem;line-height:1.55}
-body[data-subject="maths"] .stu-q{font-weight:400}
-body[data-subject="maths"] :is(.qtext,.stu-q) .katex{font-size:1.08em}
+body:is([data-subject="maths"],[data-subject="mech"],[data-subject="stats"]) .qtext{font-size:1.6rem;line-height:1.55}
+body:is([data-subject="maths"],[data-subject="mech"],[data-subject="stats"]) .stu-q{font-weight:400}
+body:is([data-subject="maths"],[data-subject="mech"],[data-subject="stats"]) :is(.qtext,.stu-q) .katex{font-size:1.08em}
 .revcard{padding:40px}
 .rev-q{font-size:28px;line-height:1.35;color:#000}
 .revcard details.fold > summary{min-height:56px;font-size:17px;color:var(--chem-ink)}
@@ -1466,6 +1472,8 @@ span.cvlab{cursor:default}
 .pcard .pacts .quiet{margin-left:auto}
 .pcard .btn.go{background:var(--accent);border-color:var(--accent);color:#fff}
 .pcard[data-subject="maths"] .btn.go{background:var(--maths);border-color:var(--maths)}
+.pcard[data-subject="mech"] .btn.go{background:var(--mech);border-color:var(--mech)}
+.pcard[data-subject="stats"] .btn.go{background:var(--stats);border-color:var(--stats)}
 .pcard[data-subject="chem"] .btn.go{background:var(--chem);border-color:var(--chem)}
 .pcard .btn.confirm,.prow .btn.confirm{color:var(--wrong);border-color:var(--wrong-line)}
 .punused{padding-top:var(--s4);border-top:1px solid var(--line)}
