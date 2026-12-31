@@ -19,7 +19,12 @@ function ls(k, v) { if (PERSTU.test(k)) { var sk = k + "@" + (lsRaw("tutor.stude
     if (v === undefined) { var x = lsRaw(sk); if (x == null) { x = lsRaw(k); if (x != null) { lsRaw(sk, x); lsRaw(k, null); } } return x; } return lsRaw(sk, v); }
   return lsRaw(k, v); }
 function lsRaw(k, v) { try { if (v === undefined) return localStorage.getItem(k); if (window.__tutorTry && /^tutor\.(s|review)\./.test(k)) return null; if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { return null; } }
-var SUBJ = { chem: "Chemistry", maths: "Maths" };
+var SUBJ = { chem: "Chemistry", maths: "Maths", mech: "Mechanics", stats: "Statistics" }, SUBJS = { chem: "Chem", maths: "Maths", mech: "Mech", stats: "Stats" };
+/* the open student's subjects, from "subjects" in config/app.json (UK-1: maths and chem; UK-3: mech and stats) */
+function subjs() { var o = stuCfg().subjects || {}, a = ["maths", "mech", "stats", "chem"].filter(function (k) { return o[k]; }); return a.length ? a : ["maths", "chem"]; }
+/* the buttons of a subject switch: [key, name], with an "all" button first when there is more than one */
+function subjSeg(all, names) { var a = subjs().map(function (k) { return [k, (names || SUBJ)[k]]; }); if (a[a.length - 1][0] === "chem") a.reverse(); return a.length > 1 ? [[all, a.length > 2 ? "All" : "Both"]].concat(a) : a; }
+function isChem(sj) { return /^chem/.test(sj || ""); }
 var DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], DAYL = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 var MONL = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 var MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -195,7 +200,7 @@ function otherRunning() { var out = null; stuList().forEach(function (s) { if (o
     if (r && r.id && Date.now() - Date.parse(r.at || 0) < 4 * 3600000) out = { stu: s, id: r.id, at: r.at }; }); return out; }
 function stuSwitchHTML() { var o = otherRunning(); return stuList().map(function (s) { return '<button type="button" data-stu="' + esc(s) + '" aria-pressed="' + (s === CFG.student) + '"' + (o && o.stu === s ? ' class="stuclk" title="' + esc(s) + ': lesson clock running"' : "") + '>' + (o && o.stu === s ? '<span class="dot" aria-hidden="true"></span>' : "") + esc(s) + '</button>'; }).join(""); }
 function courseTags() { var sj = stuCfg().subjects || { maths: "Edexcel 9MA0 · Pure", chem: "AQA 7405 · Organic" };
-  return ["maths", "chem"].filter(function (k) { return sj[k]; }).map(function (k) { return tag('<span class="dot"></span>' + esc(sj[k]), k); }).join(""); }
+  return subjs().filter(function (k) { return sj[k]; }).map(function (k) { return tag('<span class="dot"></span>' + esc(sj[k]), k); }).join(""); }
 function stuSync() { var many = stuList().length > 1; document.body.classList.toggle("multistu", many);
   $$(".stusw").forEach(function (el) { el.hidden = !many && !el.hasAttribute("data-always"); el.style.setProperty("--n", stuList().length); var h = stuSwitchHTML(); if (el.innerHTML !== h) el.innerHTML = h; }); otherBar(); }
 /* a bar on every page while the other student's lesson clock runs (Ali, 8 Dec: "clear indication that I am on the other student mid lesson") */
@@ -477,7 +482,7 @@ function planOf(items, sj) {
   return { queue: queue, unused: unused, last: last, carry: last && carryOf(last.x).length && queue.length && dateOf(queue[0].it) >= dateOf(last) && !(hs && (hs.absorbs || []).indexOf(last.id) >= 0) ? carryOf(last.x) : [] };
 }
 function carryOf(x) { return (x && x.carry && x.carry.parts) || []; }
-function planAll(items) { var o = {}; ["maths", "chem"].forEach(function (sj) { o[sj] = planOf(items, sj); }); return o; }
+function planAll(items) { var o = {}; subjs().forEach(function (sj) { o[sj] = planOf(items, sj); }); return o; }
 function slotOf(plans, it) { var p = plans[subjOf(it)], q = p && p.queue.filter(function (q) { return q.it === it; })[0]; return q ? q.slot : ""; }
 function statusTag(it) { var s = it.s || {}, x = it.x; return x && x.status === "in-progress" ? tag("In progress", "live") : s.status === "draft" ? tag("Draft script") : it.script ? tag("Script ready") : tag("No script", "dash"); }
 /* every lesson folder with its script and session (read-only copies) */
@@ -498,7 +503,7 @@ function planCard(it, slot, opt) { var s = it.s || {}, x = it.x, sj = subjOf(it)
   return '<div class="pcard' + (done ? " done" : "") + (o.head ? " first" : "") + '" data-subject="' + esc(sj) + '"><a class="pmain" href="#/lesson/' + encodeURIComponent(it.id) + '"><span class="tags">' + subjTag(sj) + tg + '</span><b>' + esc(lessonTitle(s, x)) + '</b>' + kindsHTML(s) + '</a>' +
     (done ? "" : '<div class="pacts">' + (o.head ? '<a class="btn sm go" href="#/lesson/' + encodeURIComponent(it.id) + '/teach">Teach</a>' : "") + '<a class="btn sm" href="#/lesson/' + encodeURIComponent(it.id) + '">Prepare</a><button class="btn sm quiet" type="button" data-pdrop="' + esc(it.id) + '">Remove</button></div>') + '</div>'; }
 function planHTML(items) {
-  var sp = subjPick(), subs = sp === "all" ? ["maths", "chem"] : [sp], plans = planAll(items), t = todayIso(), byDay = {}, last = t, n = 0;
+  var sp = subjPick(), subs = sp === "all" ? subjs() : [sp], plans = planAll(items), t = todayIso(), byDay = {}, last = t, n = 0;
   subs.forEach(function (sj) { plans[sj].queue.forEach(function (q, i) { n++; (byDay[q.slot] = byDay[q.slot] || {})[sj] = { it: q.it, slot: q.slot, head: i === 0, carry: i === 0 ? plans[sj].carry.length : 0 }; if (q.slot > last) last = q.slot; }); });
   var wk0 = weekDays()[0];
   items.forEach(function (it) { if (!finished(it) || subs.indexOf(subjOf(it)) < 0) return; var d = taughtDay(it); if (d >= wk0 && d <= t) { byDay[d] = byDay[d] || {}; if (!byDay[d][subjOf(it)]) byDay[d][subjOf(it)] = { it: it }; } });
@@ -652,14 +657,14 @@ function homeHTML(items) {
     (stuList().length > 1 ? tag(esc(CFG.student), "stucode") : "") + (sp !== "all" ? subjTag(sp) : "") + tag(OFFDAYS.length ? [1, 2, 3, 4, 5, 6, 0].filter(function (d) { return OFFDAYS.indexOf(d) < 0; }).map(function (d) { return DAY[d]; }).join(" · ") : "Every day") + tag(LESSON_MIN + " min a subject") +
     (mko ? '<a class="mkchip" href="#mkcard" data-mkjump>Make-up owed <b class="num">' + Math.max(0, mko.owed) + '</b> min</a>' : "") + '</div></div>' + week + '</div></header>';
   /* today: the first lesson from today on that is not logged yet, else an invitation to draft one */
-  var subs = sp === "all" ? ["maths", "chem"] : [sp], shown = {};
+  var subs = sp === "all" ? subjs() : [sp], shown = {};
   var tiles = subs.map(function (sj) {
     var mine = items.filter(function (it) { return subjOf(it) === sj; });
     var pq = plans[sj].queue[0], up = pq && pq.it, slot = pq && pq.slot, cn = plans[sj].carry.length;
     var last = mine.filter(function (it) { return it.x && it.x.status === "finished"; }).sort(function (a, b) { return dateOf(b).localeCompare(dateOf(a)); })[0];
     if (up) { shown[up.id] = 1; var s = up.s || {}, x = up.x, st = x && x.status === "in-progress" ? tag("In progress", "live") : s.status === "draft" ? tag("Draft script") : up.script ? tag("Script ready") : tag("No script", "dash");
       var when = (dueOf(up) < t ? tag("Was it taught? See above", "live") : slot > t ? tag(esc(fmtDate(slot)), "day") : "") + (slot !== dateOf(up) ? tag("Moved from " + esc(fmtDate(dateOf(up))), "dash") : "") + (cn ? tag("+" + cn + " from last time", "live") : "");
-      var ps = partsOf(s, x), mins = ((s.phases || []).reduce(function (m, p) { return Math.max(m, +p.end || 0); }, 0)) || LESSON_MIN;
+      var ps = partsOf(s, x), mins = ((s.phases || []).reduce(function (m, p) { return /^(If time|Bank|Recycle|Homework)$/.test(kindOf(p.name)) ? m : Math.max(m, +p.end || 0); }, 0)) || LESSON_MIN;   /* the lesson itself, not the extras after it */
       var cur = ps.findIndex(function (p) { return p.f < 1; });
       var flow = ps.length ? '<div class="flow ' + esc(sj) + '">' + ps.filter(function (p) { var k = kindOf(p.name); return k !== "Bank" && k !== "Recycle" && k !== "If time"; }).map(function (p, i) { var k = kindOf(p.name) || p.name; if (k === "Keep it fresh") k = "Fresh";
         return '<span style="flex:' + p.w + '"' + (i === cur ? ' class="on"' : k === "If time" ? ' class="opt"' : "") + ' title="' + esc(p.name) + '"><i></i><em>' + esc(k) + '</em></span>'; }).join("") + '</div>' : "";
@@ -722,10 +727,10 @@ document.addEventListener("click", function (e) { var b = e.target.closest && e.
 
 /* ---------------- new unscripted lesson ---------------- */
 function newView() {
-  var sj = subjPick() === "maths" ? "maths" : "chem";
+  var sj = subjPick() !== "all" ? subjPick() : subjs().indexOf("chem") >= 0 ? "chem" : subjs()[0];
   app.innerHTML = '<div class="wrap narrow" style="max-width:640px"><header class="stack s3"><div class="crumb"><a href="#/">Lessons</a><span aria-hidden="true">/</span><span>New</span></div><h1 class="t-title">Log a Lesson Without a Script</h1><div class="tags">' + tag("Add notes, photos and times after") + '</div></header>' +
     '<form class="card pad-l stack s5" id="newform"><input type="hidden" id="n-subj" value="' + sj + '"><div class="field"><span class="fl">Subject</span><div class="row" role="group" aria-label="Subject">' +
-    [["chem", "Chemistry"], ["maths", "Maths"]].map(function (o) { return '<button class="pick" type="button" data-subject="' + o[0] + '" data-npick="' + o[0] + '" aria-pressed="' + (sj === o[0]) + '"><span class="dot ' + o[0] + '"></span>' + o[1] + '</button>'; }).join("") + '</div></div>' +
+    subjSeg("all").filter(function (o) { return o[0] !== "all"; }).map(function (o) { return '<button class="pick" type="button" data-subject="' + o[0] + '" data-npick="' + o[0] + '" aria-pressed="' + (sj === o[0]) + '"><span class="dot ' + o[0] + '"></span>' + o[1] + '</button>'; }).join("") + '</div></div>' +
     '<div class="field"><label for="n-date">Date</label><input class="input" type="date" id="n-date" value="' + todayIso() + '" required></div>' +
     '<div class="field"><label for="n-title">Main topic</label><input class="input" type="text" id="n-title" required placeholder="e.g. Addition formulae"></div>' +
     '<label class="check"><input type="checkbox" id="n-makeup">Make-up lesson <span class="hint">All its minutes come off make-up owed</span></label>' +
@@ -1008,7 +1013,7 @@ function quizBlock(b) {
     }).join("") + '</div>';
 }
 function questionBlock(q, big) {
-  var paper = q.source && /edexcel|solomon|maths genie|pearson/i.test(q.source) || (L.script || {}).subject === "maths" ? "q-edexcel" : "q-aqa";
+  var paper = q.source && /edexcel|solomon|maths genie|pearson/i.test(q.source) || ((L.script || {}).subject && !isChem(L.script.subject)) ? "q-edexcel" : "q-aqa";
   var h = '<div class="qcard"><div class="row">' + tag("Question", "line") + (q.source ? refTag(q.source) : tag(esc(q.label || ""), "line")) + '<span class="row push" style="gap:var(--s2)">' + camBtn(q, true) + (!q.board && ((q.img || []).length || (q.parts || []).length) ? '<button class="btn sm" type="button" data-show="' + esc(q.id) + '">Show him</button>' : "") + '</span></div>' +
     (q.html || (q.parts && !big) || (q.img || []).length ? '<div class="card qbody ' + paper + '">' + (q.html ? '<div class="prose">' + clean(q.html) + '</div>' : "") + (q.parts && !big ? twinHTML(q) : "") + (q.board ? boardCanvas(q.board, Math.max(0, LINES[L.id + "|" + q.board.id] || 0), true) : (q.img || []).map(function (i) { return img(i, q.label); }).join("")) + '</div>' : "");
   if (q.answer || (q.answerImg || []).length) h += '<details class="fold reveal"><summary>Mark scheme</summary><div class="prose">' + clean(q.answer || "") + (q.answerImg || []).map(function (i) { return img(i, "Mark scheme"); }).join("") + '</div></details>';
@@ -1340,7 +1345,7 @@ document.addEventListener("submit", function (ev) {
   if (f.id === "newform") { var id = $("#n-date").value + "-" + $("#n-subj").value;
     /* a lesson (with a script) already lives under this date and subject: open it, or log a separate one beside it */
     var taken = function (k) { return ls(localKey(k)) || (TREE && TREE.some(function (t) { return t.path.indexOf(lessonBase(k)) === 0; })); };
-    if (taken(id)) { if (confirm("There is already a " + ($("#n-subj").value === "chem" ? "chemistry" : "maths") + " lesson on this date.\n\nOK: open that lesson.\nCancel: log a separate lesson.")) { location.hash = "#/lesson/" + encodeURIComponent(id); return; }
+    if (taken(id)) { if (confirm("There is already a " + (SUBJ[$("#n-subj").value] || "").toLowerCase() + " lesson on this date.\n\nOK: open that lesson.\nCancel: log a separate lesson.")) { location.hash = "#/lesson/" + encodeURIComponent(id); return; }
       for (var n = 2; taken(id + "-" + n); n++) {} id = id + "-" + n; }
     var sess = newSession(id, null); sess.title = $("#n-title").value.trim(); sess.subject = $("#n-subj").value; sess.date = $("#n-date").value; if ($("#n-makeup").checked) { sess.makeup = true; sess.makeupAt = now(); }
     ls(localKey(id), JSON.stringify({ session: sess, sha: null, dirty: true })); STARTCLOCK = NEWCLOCK ? id : null; location.hash = "#/lesson/" + encodeURIComponent(id) + (NEWCLOCK ? "/teach" : ""); return; }
@@ -1498,12 +1503,12 @@ function recordView() {
             return '<tr data-href="#/lesson/' + encodeURIComponent(i.id) + '"><td class="num" style="white-space:nowrap">' + esc(fmtDate(x.date || p.date)) + '</td><td><span class="row s2" style="flex-wrap:nowrap"><span class="dot ' + esc(sj) + '"></span>' + esc(lessonTitle(i.s, x)) + '</span></td><td>' + kindsHTML(i.s) + '</td>' +
               '<td class="n">' + esc(hhmm(x.time && x.time.started)) + '</td><td class="n">' + (m != null ? (m < LESSON_MIN - 5 ? tag(Math.round(m) + " min", "live") : Math.round(m) + " min") : "") + '</td><td class="n">' + (s.n ? s.r + "/" + s.n : '<span class="hint">None</span>') + '</td></tr>'; }).join("") + '</tbody></table></div>' : '<div class="empty"><b class="t-card">No lessons logged yet</b></div>') + '</section>';
         h += '<section id="mi" class="stack"><div class="head" style="align-items:center"><h2 class="t-sec">Mistakes</h2><div class="row s2"><div class="seg" role="group" aria-label="Subject">' +
-          [["all", "Both"], ["chem", "Chemistry"], ["maths", "Maths"]].map(function (o) { return '<button type="button" data-recsj="' + o[0] + '" aria-pressed="' + (o[0] === "all") + '">' + o[1] + '</button>'; }).join("") + '</div>' + tag(open.length + " still open", "bad") + '</div></div><div class="list" id="reclist"></div></section>';
+          subjSeg("all").map(function (o) { return '<button type="button" data-recsj="' + o[0] + '" aria-pressed="' + (o[0] === "all") + '">' + o[1] + '</button>'; }).join("") + '</div>' + tag(open.length + " still open", "bad") + '</div></div><div class="list" id="reclist"></div></section>';
         if (mko) h += '<section id="mu" class="stack"><div class="head" style="align-items:baseline"><h2 class="t-sec">Make-up</h2>' + tag(Math.max(0, mko.owed) + " min owed", "live") + '</div><div class="card" style="overflow-x:auto"><table class="tbl"><tbody>' +
           [["Owed before " + fmtDate(MK.data.start.date), "+" + mko.start], ["Missed lessons", "+" + Math.round(mko.missed)], ["Cut short by you", "+" + mko.short], ["Taught over " + LESSON_MIN + " min", "−" + Math.round(mko.over)], ["Make-up lessons", "−" + Math.round(mko.made)]]
             .map(function (l) { return '<tr><td>' + esc(l[0]) + '</td><td class="n">' + esc(l[1]) + ' min</td></tr>'; }).join("") + '</tbody></table></div></section>';
         h += '<section id="ex" class="stack"><div class="head" style="align-items:baseline"><h2 class="t-sec">Exam results</h2><button class="btn sm" type="button" data-addtest>Add an outside result</button></div>' +
-          '<form class="card pad stack s4" id="tsform" hidden><div class="cols3"><div class="field"><label for="t-date">Date</label><input class="input" type="date" id="t-date" value="' + todayIso() + '" required></div><div class="field"><label for="t-subj">Subject</label><select class="input" id="t-subj"><option value="maths">Maths</option><option value="chem">Chemistry</option></select></div><div class="field"><label for="t-ti">Exam</label><input class="input" type="text" id="t-ti" required placeholder="e.g. School mock Paper 1"></div></div>' +
+          '<form class="card pad stack s4" id="tsform" hidden><div class="cols3"><div class="field"><label for="t-date">Date</label><input class="input" type="date" id="t-date" value="' + todayIso() + '" required></div><div class="field"><label for="t-subj">Subject</label><select class="input" id="t-subj">' + subjs().map(function (k) { return '<option value="' + k + '">' + SUBJ[k] + '</option>'; }).join("") + '</select></div><div class="field"><label for="t-ti">Exam</label><input class="input" type="text" id="t-ti" required placeholder="e.g. School mock Paper 1"></div></div>' +
           '<div class="cols3"><div class="field"><label for="t-sc">Marks</label><input class="input" type="number" id="t-sc" step="0.5" min="0" required></div><div class="field"><label for="t-max">Out of</label><input class="input" type="number" id="t-max" step="0.5" min="1" required></div><div class="field"><label for="t-no">Notes</label><input class="input" type="text" id="t-no"></div></div><div><button class="btn pri" type="submit">Add the result</button></div></form>' +
           (tests.length ? '<div class="card" style="overflow-x:auto"><table class="tbl"><thead><tr><th>Date</th><th>Exam</th><th>Where</th><th class="n">Marks</th><th class="n">%</th></tr></thead><tbody>' + tests.slice().reverse().map(function (x) {
             return '<tr><td class="num" style="white-space:nowrap">' + esc(fmtDate(x.date)) + '</td><td><span class="row s2" style="flex-wrap:nowrap"><span class="dot ' + esc(x.subject) + '"></span>' + esc(cap(x.title || (x.topics ? "Chapters " + x.topics.map(function (s) { return String(s).split(" ")[0]; }).join(", ") : "Exam"))) + '</span>' + (x.notes ? '<div class="hint">' + esc(x.notes) + '</div>' : "") + '</td><td>' + tag(x.exam ? "In the app" : "Outside") + '</td><td class="n">' + esc(x.score) + '/' + esc(x.max) + '</td><td class="n"><b>' + (x.max ? Math.round(100 * x.score / x.max) + "%" : "") + '</b></td></tr>'; }).join("") + '</tbody></table></div>' : '<div class="empty"><b class="t-card">No results yet</b></div>') + '</section>';
@@ -1617,7 +1622,7 @@ function reviseInto(box, subject) {
 }
 function drawRevise() {
   var box = revState.box; if (!box || !box.isConnected) return; var due = dueList(revState.subj), all = REV.ms.length;
-  var seg = '<div class="seg" role="group" aria-label="Subject">' + [[null, "Both"], ["chem", "Chemistry"], ["maths", "Maths"]].map(function (c) { return '<button type="button" data-rsub="' + (c[0] || "") + '" aria-pressed="' + (revState.subj === c[0]) + '">' + c[1] + '</button>'; }).join("") + '</div>';
+  var seg = '<div class="seg" role="group" aria-label="Subject">' + subjSeg(null).map(function (c) { return '<button type="button" data-rsub="' + (c[0] || "") + '" aria-pressed="' + (revState.subj === c[0]) + '">' + c[1] + '</button>'; }).join("") + '</div>';
   var tg = $("#revtags"); if (tg) tg.innerHTML = tag(due.length + " due today", "live") + tag("5 min · about 8 cards") + tag("Day 1, 3, 7, 14, 30");
   var segbox = $("#revseg"); if (segbox) segbox.innerHTML = seg; else seg = '<div class="row">' + seg + '</div>';
   if (segbox) seg = "";
@@ -1627,7 +1632,7 @@ function drawRevise() {
   box.innerHTML = seg + '<div class="row"><b class="num" style="font-size:15px">Card ' + (revState.i + 1) + ' of ' + due.length + '</b><div class="bar live" style="flex:1"><i style="width:' + Math.max(2, Math.round(100 * (revState.i + 1) / due.length)) + '%"></i></div><button class="btn sm" type="button" data-rev="shuffle" title="A new order. It also changes by itself every day.">Shuffle</button></div>' +
     '<article class="card raised stack s6 revcard"><div class="row"><div class="tags">' + (m.subject ? subjTag(m.subject) : "") + topicStrTag(m.topic) + (vt ? tag(vt[0], vt[1]) : "") + '</div>' +
     '<div class="row s2 push" aria-label="Review ' + (bx + 1) + ' of ' + GAPS.length + ', day ' + GAPS[Math.min(bx, GAPS.length - 1)] + '">' + GAPS.map(function (g, k) { return '<span class="box' + (k < bx ? " done" : k === bx ? " on" : "") + '"><i></i>' + g + '</span>'; }).join("") + '</div></div>' +
-    '<div class="stack s3"><span class="lab">Ask him</span><div class="rev-q ' + (m.subject === "maths" ? "q-edexcel" : "q-aqa") + '">' + clean(m.ask || ("What’s the correct version of this? “" + (m.text || m.what || "") + "”")) + '</div></div>' +
+    '<div class="stack s3"><span class="lab">Ask him</span><div class="rev-q ' + (m.subject && !isChem(m.subject) ? "q-edexcel" : "q-aqa") + '">' + clean(m.ask || ("What’s the correct version of this? “" + (m.text || m.what || "") + "”")) + '</div></div>' +
     '<details class="fold"' + (revState.open ? " open" : "") + '><summary data-rev="open">Show the answer</summary><div class="stack s2"><div class="prose">' + clean(m.fix || "") + '</div><span class="hint">His mistake' + (m.date ? ", " + esc(fmtDate(m.date)) : "") + ': ' + clean(m.text || m.what || "") + '</span></div></details></article>' +
     '<div class="row" style="gap:var(--s4)"><button class="bigv ok" type="button" data-rev="ok"><span>✓</span>Got it</button><button class="bigv bad" type="button" data-rev="no"><span>✕</span>Still wrong</button><button class="bigv skip" type="button" data-rev="skip">Skip for now</button></div>' +
     '<div class="tags" style="justify-content:center">' + tag("Got it: back on day " + GAPS[Math.min(bx + 1, GAPS.length - 1)]) + tag("Still wrong: day 1 again") + tag("Done after day 30") + '</div>';
@@ -1655,14 +1660,16 @@ var installEvt = null; window.addEventListener("beforeinstallprompt", function (
 document.addEventListener("click", function (e) { var t = e.target.closest && e.target.closest("#s-install"); if (t && installEvt) { installEvt.prompt(); installEvt = null; t.hidden = true; } });
 
 /* ---------------- videos: every relevant lecture, by topic, played here ---------------- */
+/* a mechanics or statistics video counts as its own subject for a student who takes that subject, else as maths */
+function vidSubj(v) { var k = /^Year \d Mechanics/.test(v.group) ? "mech" : /^Year \d Statistics/.test(v.group) ? "stats" : v.subject; return subjs().indexOf(k) >= 0 ? k : v.subject; }
 var VID = { subj: ls("tutor.vsubj") || "chem", q: "", cur: null };
 function durTxt(s) { s = +s || 0; return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
 var PLAYIC = '<svg class="icon sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z"></path></svg>';
 function videosView() {
-  if (subjPick() !== "all") VID.subj = subjPick();
+  if (subjPick() !== "all") VID.subj = subjPick(); else if (subjs().indexOf(VID.subj) < 0) VID.subj = "all";
   VID.more = VID.more || {};
-  app.innerHTML = '<div class="wrap videos"><header class="head"><div class="stack s2"><h1 class="t-page">Videos</h1><div class="tags">' + tag('<span class="dot"></span>Chemistry Tutor · Organic', "chem") + tag('<span class="dot"></span>Maths Genie · Pure', "maths") + tag("Topic order") + '</div></div>' +
-    '<div class="seg" role="group" aria-label="Subject">' + [["all", "Both"], ["chem", "Chemistry"], ["maths", "Maths"]].map(function (c) { return '<button type="button" data-vsub="' + c[0] + '" aria-pressed="' + (VID.subj === c[0]) + '">' + c[1] + '</button>'; }).join("") + '</div></header>' +
+  app.innerHTML = '<div class="wrap videos"><header class="head"><div class="stack s2"><h1 class="t-page">Videos</h1><div class="tags">' + subjSeg("all").filter(function (o) { return o[0] !== "all"; }).map(function (o) { var k = o[0]; return tag('<span class="dot"></span>' + (k === "chem" ? "Chemistry Tutor · Organic" : "Maths Genie · " + (k === "maths" ? "Pure" : SUBJ[k])), k); }).join("") + tag("Topic order") + '</div></div>' +
+    '<div class="seg" role="group" aria-label="Subject">' + subjSeg("all").map(function (c) { return '<button type="button" data-vsub="' + c[0] + '" aria-pressed="' + (VID.subj === c[0]) + '">' + c[1] + '</button>'; }).join("") + '</div></header>' +
     '<label class="search"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg><span class="sr">Search videos</span><input type="search" id="vq" placeholder="Search, e.g. chain rule, NMR" value="' + esc(VID.q) + '"></label>' +
     '<div id="vplayer"></div><div id="vwrap" class="stack s6"><div class="empty"><b class="t-card">Loading the video list</b></div></div></div>';
   loadTree().then(function () { return fileJSON("videos.json"); }).then(function (r) {
@@ -1673,7 +1680,7 @@ function videosView() {
   }).catch(fail);
 }
 function drawVideos() {
-  var q = VID.q.toLowerCase(), list = VID.all.filter(function (v) { return (VID.subj === "all" || v.subject === VID.subj) && (!q || v.title.toLowerCase().indexOf(q) >= 0 || v.group.toLowerCase().indexOf(q) >= 0); });
+  var q = VID.q.toLowerCase(), list = VID.all.filter(function (v) { var vs = vidSubj(v); return subjs().indexOf(vs) >= 0 && (VID.subj === "all" || vs === VID.subj) && (!q || v.title.toLowerCase().indexOf(q) >= 0 || v.group.toLowerCase().indexOf(q) >= 0); });
   var groups = [], by = {}; list.forEach(function (v) { if (!by[v.group]) { by[v.group] = []; groups.push(v.group); } by[v.group].push(v); });
   var row = function (v) { var tg = (v.kind === "exam questions" ? tag("Exam questions", "live") : "") + (v.transcript ? "" : tag("No transcript", "dash"));
     return '<button class="li vr" type="button" data-vid="' + esc(v.id) + '"' + (VID.cur === v.id ? ' aria-current="true"' : "") + '><span class="pl">' + PLAYIC + '</span><b>' + esc(v.title) + '</b><span class="tags">' + tg + '</span><span class="hint num" style="text-align:right">' + durTxt(v.duration) + '</span></button>'; };
@@ -1709,8 +1716,10 @@ document.addEventListener("click", function (e) { if (route().indexOf("/videos")
 document.addEventListener("input", function (e) { if (e.target.id === "vq") { VID.q = e.target.value; clearTimeout(timers.vq); timers.vq = setTimeout(function () { var pos = e.target.selectionStart; drawVideos(); var i = $("#vq"); if (i) { i.focus(); try { i.setSelectionRange(pos, pos); } catch (x) {} } }, 250); } });
 
 /* ---------------- subject switch (Both / Chemistry / Maths) ---------------- */
-function subjPick() { return ls("tutor.subj") || "all"; }
-function subjSync() { $$(".subjsw [data-subj]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-subj") === subjPick())); }); }
+function subjPick() { var k = ls("tutor.subj") || "all"; return subjs().indexOf(k) >= 0 ? k : "all"; }   // a subject this student does not take counts as all
+function subjSync() { $$(".subjsw").forEach(function (el) { if (!el.querySelector("[data-subj]")) return; var a = subjSeg("all", SUBJS), key = a.join(); if (el.getAttribute("data-has") === key) return; el.setAttribute("data-has", key);
+    el.innerHTML = a.map(function (c) { return '<button type="button" data-subj="' + c[0] + '">' + c[1] + '</button>'; }).join(""); });
+  $$(".subjsw [data-subj]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-subj") === subjPick())); }); }
 document.addEventListener("click", function (e) { var b = e.target.closest && e.target.closest(".subjsw [data-subj]"); if (!b) return; ls("tutor.subj", b.getAttribute("data-subj")); subjSync();
   if (VID) { VID.subj = subjPick() === "all" ? VID.subj : subjPick(); VID.cur = null; } if (route().indexOf("/lesson/") !== 0) render(); });
 subjSync();
@@ -1963,7 +1972,7 @@ function firstOfPart(c) { for (var i = 0; i < TCH.seq.length; i++) if (TCH.seq[i
 function pageImg(pg) { var n = +String(pg).replace(/\D/g, ""); if (!n || !TREE) return null;
   var hit = TREE.filter(function (t) { var m = /^books\/[^/]+\/p(\d+)(?:-(\d+))?\.(?:jpe?g|png|webp)$/.exec(t.path); return m && n >= +m[1] && n <= +(m[2] || m[1]); })[0];
   return hit ? hit.path : null; }
-function foldOn(subj) { var v = ls("tutor.fold." + subj); return v == null ? subj === "maths" : v === "1"; }
+function foldOn(subj) { var v = ls("tutor.fold." + subj); return v == null ? !isChem(subj) : v === "1"; }
 function hintsHTML(c) { if (!c.hints || !c.hints.length) return "";
   return '<details class="thints"><summary><span class="ic">?</span><b>Hints for you</b><span class="hint">' + c.hints.length + ' \u00b7 only if he gets stuck</span></summary><div class="prose">' + c.hints.map(function (h) { return '<div class="th">' + clean(h) + '</div>'; }).join("") + '</div></details>'; }
 function notesHTML(c) { if (!c.notes) return "";
@@ -2489,7 +2498,7 @@ function ckJSON(k, v) { if (v === undefined) { try { return JSON.parse(ls(k) || 
 function tapsKey(id) { return "tutor.taps." + CFG.student + "." + id; }
 function taps(id) { return ckJSON(tapsKey(id || (L && L.id))) || {}; }
 function lessonSubj(id) { return parseId(id).subject || ""; }
-function subjWord(id) { var sj = lessonSubj(id); return sj === "maths" ? "Maths" : sj === "chem" ? "Chemistry" : "The other lesson"; }
+function subjWord(id) { var sj = lessonSubj(id); return SUBJ[sj] || "The other lesson"; }
 function ckReset() { CK.off = 0; CK.offFirst = null; CK.quietUntil = 0; }
 var AC = null;
 document.addEventListener("pointerdown", function () { try { if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)(); if (AC.state === "suspended") AC.resume(); } catch (e) {} }, { passive: true });
